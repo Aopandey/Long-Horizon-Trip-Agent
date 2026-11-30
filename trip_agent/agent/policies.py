@@ -3,8 +3,10 @@
 All share the model, tools and budget. They differ only in the system prompt and in what the
 scaffold adds after a tool call:
 - standard: nothing.
-- verification: build first, verify last. Once the plan passes the agent's own check, the scaffold
-  lists the unverified facts the plan relies on with little margin, riskiest first.
+- verification: build first, verify last. verify_fact is refused, without using a tool call, until
+  the plan has passed the agent's own check once, and for facts already verified. Each passing check
+  lists the unverified facts the plan relies on with little margin, riskiest first, and each later
+  verification shows what is left on that list.
 - recovery: the same, plus dependency-aware repair. When verify_fact shows that a search result was
   wrong, the scaffold checkpoints, removes only the items the correct value breaks (state only; the
   message history stays append-only), tells the model what to re-plan, and caps repairs per conflict.
@@ -20,7 +22,7 @@ from pydantic import BaseModel
 
 from trip_agent.agent import prompts
 from trip_agent.checker.consistency import FactView, check_itinerary
-from trip_agent.env.facts import place_fact, resolve_travel_key
+from trip_agent.env.facts import is_clock_fact, place_fact, resolve_travel_key
 from trip_agent.env.models import Catalog, Hotel, Itinerary, Scenario, duration_of, format_clock, rooms_needed
 from trip_agent.state import CommitmentEvent, dependency_graph
 from trip_agent.tools.environment import TripEnvironment
@@ -122,6 +124,10 @@ class StandardPolicy:
     def system_prompt(self) -> str:
         return prompts.system_prompt(self.name)
 
+    def before_tool(self, env: TripEnvironment, tool: str, args: dict) -> str | None:
+        """Reason to refuse this call before it runs (no tool call is used), or None to run it."""
+        return None
+
     def after_tool(self, env: TripEnvironment, tool: str, args: dict, result: dict) -> str | None:
         return None
 
@@ -129,24 +135,62 @@ class StandardPolicy:
         return None
 
 
+EDIT_TOOLS = {"add_item", "move_item", "remove_item", "set_hotel"}
+
+
 class VerificationPolicy(StandardPolicy):
     """Build first, verify last.
 
-    Nothing is flagged while the plan is being built. Once check_itinerary passes on the agent's
-    beliefs, the planner lists the unverified facts the plan relies on with little margin, riskiest
-    first, so verification spends calls only on facts that could break a finished plan.
+    verify_fact is refused (no tool call used) until the plan has passed check_itinerary once, and
+    for facts that are already verified. Each passing check lists the unverified facts the plan
+    relies on with little margin, riskiest first; while the plan still passes, every verification
+    shows what is left on that list, so the model knows when it is done.
     """
 
     name = "verification"
     max_listed = 10
+    max_left_shown = 5
+
+    def __init__(self, settings: PolicySettings | None = None):
+        super().__init__(settings)
+        self.passed_once = False
+        self.passing = False  # the last check passed and nothing has changed since
+
+    def before_tool(self, env, tool, args):
+        if tool != "verify_fact":
+            return None
+        if not self.passed_once:
+            return (
+                "verify_fact runs only after the plan has passed check_itinerary once. "
+                "Finish the plan and check it first."
+            )
+        key = str((args or {}).get("fact_key", "")).strip()
+        if key in env.state.verified:
+            value = env.state.verified[key]
+            shown = format_clock(int(value)) if is_clock_fact(key) else value
+            return f"{key} is already verified: {shown}."
+        return None
 
     def after_tool(self, env, tool, args, result):
         if "error" in result:
             return None
-        if tool == "check_itinerary" and result.get("valid"):
-            return self.verify_list(env)
-        if tool == "verify_fact" and result.get("matches_observed") is False:
-            return "[planner] This value differs from the search result. Fix the items that used it, then check again."
+        if tool in EDIT_TOOLS:
+            self.passing = False
+        if tool == "check_itinerary":
+            self.passing = bool(result.get("valid"))
+            if self.passing:
+                self.passed_once = True
+                return self.verify_list(env)
+            return None
+        if tool == "verify_fact":
+            if result.get("matches_observed") is False:
+                self.passing = False
+                return (
+                    "[planner] This value differs from the search result. Call check_itinerary to see what it "
+                    "breaks, fix those items, then check again."
+                )
+            if self.passing:
+                return self.left_note(env)
         return None
 
     def risky(self, env: TripEnvironment) -> list[RiskyFact]:
@@ -163,6 +207,13 @@ class VerificationPolicy(StandardPolicy):
             f"[planner] The plan passes on what you have seen. Verify these facts it relies on with little "
             f"margin, riskiest first: {shown}{more}. Then call check_itinerary again."
         )
+
+    def left_note(self, env: TripEnvironment) -> str:
+        risky = self.risky(env)
+        if not risky:
+            return "[planner] Every risky fact is verified. Call check_itinerary, then finish."
+        shown = ", ".join(f.key for f in risky[: self.max_left_shown])
+        return f"[planner] Still to verify ({len(risky)} left, riskiest first): {shown}."
 
 
 class RecoveryPolicy(VerificationPolicy):
@@ -185,6 +236,7 @@ class RecoveryPolicy(VerificationPolicy):
         if tool == "check_itinerary":
             env.state.checkpoint(env.step, "checked")
         if tool == "verify_fact" and result.get("matches_observed") is False:
+            self.passing = False
             return self._repair_fact(env, result["fact_key"])
         return super().after_tool(env, tool, args, result)
 

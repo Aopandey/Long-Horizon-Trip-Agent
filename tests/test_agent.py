@@ -63,12 +63,12 @@ def test_history_window_shortens_old_turns_in_blocks(catalog, monday):
     )
     assert extensions >= len(llm.requests) * 0.6
     last = llm.requests[-1]
-    windowed = sum(len(m.get("content", "")) for m in last)
+    windowed = sum(len(m.get("content", "")) for m in last[2:])  # history only, not the fixed prompt
     unwindowed_llm = ScriptedClient(turns)
     run_episode(
         _env(catalog, monday, limit=100), make_policy("standard"), unwindowed_llm, EpisodeLimits(recent_turns=None)
     )
-    assert windowed < 0.5 * sum(len(m.get("content", "")) for m in unwindowed_llm.requests[-1])
+    assert windowed < 0.5 * sum(len(m.get("content", "")) for m in unwindowed_llm.requests[-1][2:])
 
 
 def test_old_assistant_text_is_dropped_but_tool_calls_stay(catalog, monday):
@@ -156,6 +156,52 @@ def test_verification_lists_risky_facts_once_the_plan_passes(catalog, monday):
     for fact in policy.risky(env):
         env.call("verify_fact", {"fact_key": fact.key})
     assert "Finish" in policy.after_tool(env, "check_itinerary", {}, env.call("check_itinerary", {}))
+
+
+def test_verification_refuses_early_and_repeat_verifies_for_free(catalog, monday):
+    env = _env(catalog, monday, LIE)
+    policy = make_policy("verification")
+    assert make_policy("standard").before_tool(env, "verify_fact", {"fact_key": "a_art_museum.close_time"}) is None
+    assert "only after the plan has passed" in policy.before_tool(
+        env, "verify_fact", {"fact_key": "a_art_museum.close_time"}
+    )
+    assert policy.before_tool(env, "search_places", {}) is None
+    check = _reference_plan(env, monday)
+    policy.after_tool(env, "check_itinerary", {}, check)
+    assert policy.before_tool(env, "verify_fact", {"fact_key": "a_art_museum.close_time"}) is None
+    env.call("verify_fact", {"fact_key": "a_art_museum.close_time"})
+    assert policy.before_tool(env, "verify_fact", {"fact_key": "a_art_museum.close_time"}) == (
+        "a_art_museum.close_time is already verified: 17:00."
+    )
+
+
+def test_refused_calls_use_no_budget_and_loops_stop(catalog, monday):
+    env = _env(catalog, monday, LIE)
+    llm = ScriptedClient(policy=lambda m: [call("verify_fact", fact_key="a_art_museum.close_time")])
+    result = run_episode(env, make_policy("verification"), llm, EpisodeLimits(max_refused_turns=3))
+    assert result.stop_reason == "refused_loop" and result.turns == 3
+    assert result.tool_calls == 0 and env.budget.remaining == 60
+    assert sum(e["type"] == "refused" for e in result.events) == 3
+    tool_msgs = [m for m in result.messages if m["role"] == "tool"]
+    assert all(m["content"].startswith("not run, no tool call used") for m in tool_msgs)
+
+
+def test_each_verification_shows_what_is_left(catalog, monday):
+    env = _env(catalog, monday, LIE)
+    policy = make_policy("verification")
+    policy.after_tool(env, "check_itinerary", {}, _reference_plan(env, monday))
+    risky = policy.risky(env)
+    notes = []
+    for fact in risky:
+        result = env.call("verify_fact", {"fact_key": fact.key})
+        notes.append(policy.after_tool(env, "verify_fact", {}, result))
+    assert notes[0].startswith(f"[planner] Still to verify ({len(risky) - 1} left")
+    assert notes[-1] == "[planner] Every risky fact is verified. Call check_itinerary, then finish."
+    # After an edit the plan has to pass again before the list is shown.
+    env.call("move_item", {"item_id": "c1", "start": "09:35"})
+    policy.after_tool(env, "move_item", {}, {"moved": {}})
+    result = env.call("verify_fact", {"fact_key": "a_aquarium.close_time"})
+    assert policy.after_tool(env, "verify_fact", {}, result) is None
 
 
 def test_risky_facts_follow_the_margins(catalog, monday):

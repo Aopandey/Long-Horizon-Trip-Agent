@@ -74,3 +74,13 @@ def test_item_conflicts_are_shown_in_full_form_only(catalog, monday):
     assert "conflict" not in brief("add_item", added)
     fine = env.call("move_item", {"item_id": "c1", "start": "12:00"})
     assert "conflicts: " in render("move_item", fine)
+
+
+def test_refusals_and_travel_legs_have_text_forms(catalog, monday):
+    refused = {"refused": "verify_fact runs only after the plan has passed check_itinerary once."}
+    assert render("verify_fact", refused).startswith("not run, no tool call used: verify_fact runs only")
+    assert brief("verify_fact", refused).startswith("[old] refused: ")
+    env = _env(catalog, monday)
+    env.call("set_hotel", {"hotel_id": "h_copley"})
+    added = env.call("add_item", {"day": 0, "place_id": "a_art_museum", "start": "14:00"})
+    assert "travel: h_copley -> a_art_museum 5 min | a_art_museum -> h_copley 5 min" in render("add_item", added)
