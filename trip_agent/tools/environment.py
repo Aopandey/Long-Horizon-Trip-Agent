@@ -6,6 +6,8 @@ consumes one unit of the shared tool-call budget.
 
 add_item and move_item also report what the agent's own check finds wrong with that item right
 away (believed facts only), so fixing a schedule does not need a check_itinerary call per move.
+Edits look up the travel legs they create through the same search service as get_travel_time
+(so the values can be wrong) and report them, so building a day does not cost one call per leg.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+from itertools import pairwise
 from typing import Any
 
 from trip_agent.checker.consistency import check_itinerary
@@ -339,6 +342,40 @@ class TripEnvironment:
         report = check_itinerary(self.state.itinerary(), self.scenario, self.catalog, self.state.belief())
         return [f"{v.name}: {v.message}" for v in report.violations if item_id in v.item_ids][:limit]
 
+    def _day_legs(self, day: int) -> list[tuple[str, str]]:
+        """(from, to) pairs travelled on a day; the day starts and ends at the hotel when one is set."""
+        stops = [i.place_id for i in self.state.itinerary().day_items(day)]
+        if not stops:
+            return []
+        hotel = [self.state.hotel_id] if self.state.hotel_id else []
+        return [(a, b) for a, b in pairwise(hotel + stops + hotel) if a != b]
+
+    def _travel(self, days, around: str | None = None) -> list[dict]:
+        """Look up every leg on these days not seen yet, as the search service reports it.
+
+        Returns those legs plus the legs touching place `around`. A verified leg shows its verified
+        value and is not looked up again.
+        """
+        out: list[dict] = []
+        reported: set[tuple[str, str]] = set()
+        for day in sorted(set(days)):
+            for a, b in self._day_legs(day):
+                key = resolve_travel_key(self.catalog, a, b)
+                if key is None or (a, b) in reported:
+                    continue
+                known = key in self.state.verified or key in self.state.observed
+                if known and around not in (a, b):
+                    continue
+                if key in self.state.verified:
+                    minutes = self.state.verified[key]
+                elif key in self.state.observed:
+                    minutes = self.state.observed[key]
+                else:
+                    minutes = self._observe(key)
+                reported.add((a, b))
+                out.append({"from": a, "to": b, "minutes": minutes, "fact_key": key})
+        return out
+
     def _placed(self, item: ItineraryItem) -> int | None:
         """Remember where an item has been; return the step it was first placed here, if it was."""
         seen = self._placements.setdefault(item.id, {})
@@ -442,7 +479,11 @@ class TripEnvironment:
         self.state.hotel_id = hotel.id
         c = self.scenario.constraints
         self._record("set_hotel", hotel_id=hotel.id, depends_on=[place_fact(hotel.id, "price_per_night")])
-        return {"hotel_id": hotel.id, "rooms_needed": rooms_needed(c.group_size, hotel), "nights": c.hotel_nights}
+        result = {"hotel_id": hotel.id, "rooms_needed": rooms_needed(c.group_size, hotel), "nights": c.hotel_nights}
+        travel = self._travel({i.day for i in self.state.items.values()}, around=hotel.id)
+        if travel:
+            result["travel"] = travel
+        return result
 
     def _tool_add_item(self, day, place_id, start, meal_type=None):
         place = self._place(place_id, (Attraction, Restaurant))
@@ -470,6 +511,7 @@ class TripEnvironment:
         return {
             "added": self._item_view(item),
             "depends_on_facts": self.state.history[-1].depends_on,
+            "travel": self._travel([item.day], around=item.place_id),
             "conflicts": self._conflicts(item.id),
         }
 
@@ -478,7 +520,11 @@ class TripEnvironment:
         if item is None:
             raise ToolError(f"no item {item_id!r}; current items: {sorted(self.state.items)}")
         self._record("remove", item)
-        return {"removed": item.id}
+        result = {"removed": item.id}
+        travel = self._travel([item.day])
+        if travel:
+            result["travel"] = travel
+        return result
 
     def _tool_move_item(self, item_id, day=None, start=None):
         item = self.state.items.get(str(item_id))
@@ -494,7 +540,8 @@ class TripEnvironment:
         )
         self.state.items[item.id] = updated
         self._record("move", updated)
-        result = {"moved": self._item_view(updated), "conflicts": self._conflicts(item.id)}
+        travel = self._travel({item.day, updated.day}, around=updated.place_id)
+        result = {"moved": self._item_view(updated), "travel": travel, "conflicts": self._conflicts(item.id)}
         earlier = self._placed(updated)
         if earlier is not None and (updated.day, updated.start) != (item.day, item.start):
             result["repeat_notice"] = (

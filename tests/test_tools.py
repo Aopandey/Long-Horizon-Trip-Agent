@@ -111,11 +111,41 @@ def test_add_and_move_report_the_items_conflicts(catalog, monday):
     env.call("search_places", {"place_ids": ["a_art_museum"]})
     added = env.call("add_item", {"day": 0, "place_id": "a_art_museum", "start": "16:00"})
     assert any(c.startswith("opening_hours:") for c in added["conflicts"])  # closes 17:00, visit is 2 h
-    assert any("unknown" in c for c in added["conflicts"])  # travel times not looked up yet
-    env.call("get_travel_time", {"from_id": "h_copley", "to_id": "a_art_museum"})
+    assert not any("unknown" in c for c in added["conflicts"])  # its travel legs were looked up
     moved = env.call("move_item", {"item_id": "c1", "start": "14:00"})
     assert moved["conflicts"] == []
     assert env.last_check is None  # the conflict report is not a check_itinerary call
+
+
+def test_edits_look_up_the_travel_legs_they_create(catalog, monday):
+    lie = {"travel:a_art_museum:h_copley": 2}
+    env = _env(catalog, monday, lie)
+    env.call("set_hotel", {"hotel_id": "h_copley"})
+    museum = env.call("add_item", {"day": 0, "place_id": "a_art_museum", "start": "14:00"})
+    legs = {(leg["from"], leg["to"]): leg["minutes"] for leg in museum["travel"]}
+    assert legs == {("h_copley", "a_art_museum"): 2, ("a_art_museum", "h_copley"): 2}  # the search value, a lie
+    assert env.state.observed_step["travel:a_art_museum:h_copley"] == 2
+    aquarium = env.call("add_item", {"day": 0, "place_id": "a_aquarium", "start": "10:00"})
+    assert {(leg["from"], leg["to"]) for leg in aquarium["travel"]} == {
+        ("h_copley", "a_aquarium"),
+        ("a_aquarium", "a_art_museum"),
+    }
+    # Removing the first stop creates the hotel -> museum leg again; it is already known, so not repeated.
+    assert "travel" not in env.call("remove_item", {"item_id": "c2"})
+    env.call("verify_fact", {"fact_key": "travel:a_art_museum:h_copley"})
+    again = env.call("move_item", {"item_id": "c1", "start": "14:30"})
+    assert {leg["minutes"] for leg in again["travel"]} == {5}  # the verified value, not the search value
+    assert env.budget.used == 6  # no hidden calls
+
+
+def test_choosing_a_hotel_after_items_reports_its_legs(catalog, monday):
+    env = _env(catalog, monday)
+    env.call("add_item", {"day": 0, "place_id": "a_art_museum", "start": "14:00"})
+    hotel = env.call("set_hotel", {"hotel_id": "h_copley"})
+    assert {(leg["from"], leg["to"]) for leg in hotel["travel"]} == {
+        ("h_copley", "a_art_museum"),
+        ("a_art_museum", "h_copley"),
+    }
 
 
 def test_moving_an_item_back_to_an_earlier_time_gets_a_notice(catalog, monday):

@@ -49,6 +49,13 @@ def _item_line(i: dict) -> str:
     return f"{i.get('item_id')} day {i.get('day')} {i.get('start')}-{i.get('end')} {i.get('place_id')}{meal}"
 
 
+def _travel_lines(result: dict) -> list[str]:
+    legs = result.get("travel") or []
+    if not legs:
+        return []
+    return ["travel: " + " | ".join(f"{leg.get('from')} -> {leg.get('to')} {leg.get('minutes')} min" for leg in legs)]
+
+
 def _conflict_lines(result: dict) -> list[str]:
     if "conflicts" not in result:
         return []
@@ -57,6 +64,8 @@ def _conflict_lines(result: dict) -> list[str]:
 
 def render(tool: str, result: dict, note: str | None = None) -> str:
     """Full text form of a tool result."""
+    if "refused" in result:
+        return f"not run, no tool call used: {result['refused']}" + (f"\n{note}" if note else "")
     lines: list[str] = []
     if "error" in result:
         lines.append(f"error: {result['error']}")
@@ -86,16 +95,18 @@ def render(tool: str, result: dict, note: str | None = None) -> str:
     elif tool == "set_hotel":
         rooms, nights = result.get("rooms_needed"), result.get("nights")
         lines.append(f"hotel set: {result.get('hotel_id')} ({rooms} room(s) x {nights} night(s))")
+        lines += _travel_lines(result)
     elif tool == "add_item":
         lines.append(f"added {_item_line(result.get('added', {}))}")
         if result.get("depends_on_facts"):
             lines.append("relies on: " + ", ".join(result["depends_on_facts"]))
-        lines += _conflict_lines(result)
+        lines += _travel_lines(result) + _conflict_lines(result)
     elif tool == "move_item":
         lines.append(f"moved {_item_line(result.get('moved', {}))}")
-        lines += _conflict_lines(result)
+        lines += _travel_lines(result) + _conflict_lines(result)
     elif tool == "remove_item":
         lines.append(f"removed {result.get('removed')}")
+        lines += _travel_lines(result)
     elif tool == "check_itinerary":
         status = "VALID" if result.get("valid") else "NOT valid"
         cost = result.get("estimated_total_cost")
@@ -137,6 +148,8 @@ def render(tool: str, result: dict, note: str | None = None) -> str:
 
 def brief(tool: str, result: dict) -> str:
     """One-line form of a tool result, for turns older than the history window."""
+    if "refused" in result:
+        return f"[old] refused: {str(result['refused'])[:80]}"
     if "error" in result:
         return f"[old] error: {str(result['error'])[:80]}"
     if tool == "search_places":

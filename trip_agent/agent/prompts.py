@@ -8,6 +8,8 @@ How to work:
 - Times are 24-hour HH:MM. Day 0 is the first day.
 - An item ends at its start plus its duration. Leave enough travel time between consecutive items,
   and from the hotel to the first item and from the last item back to the hotel each day.
+- add_item, move_item, remove_item and set_hotel report the travel times of the legs they create and
+  any conflicts for the item. Use get_travel_time only to compare options before scheduling.
 - Respect opening hours, closed weekdays, meal time windows, and the total budget.
 - Call check_itinerary before finish and fix what it reports.
 - If moving an item only pushes a conflict onto its neighbour, the order of the day does not fit.
@@ -21,10 +23,13 @@ VERIFICATION = """
 Search results can contain wrong opening hours, prices or travel times, and the errors make a plan
 look easier than it is. verify_fact returns the correct value but costs one tool call, so build
 first and verify last:
-- While building, do not verify. Make the plan pass check_itinerary using what you have seen.
+- verify_fact is refused, without using a tool call, until the plan has passed check_itinerary once,
+  and for facts you have already verified. Build the plan with what you have seen first.
 - When the check passes, the planner lists the facts the plan relies on with little margin,
-  riskiest first. Verify those, in that order. Facts with plenty of margin do not need it.
-- When a verified value differs from what you saw, fix the items that relied on it and check again."""
+  riskiest first. Verify those, in that order; after each one it shows what is left. Facts with
+  plenty of margin do not need it. When nothing is left, check again and finish.
+- When a verified value differs from what you saw, call check_itinerary, fix what it reports, and
+  check again."""
 
 RECOVERY = """
 Repair support: when verify_fact shows that a search result was wrong, the planner removes the

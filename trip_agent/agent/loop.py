@@ -23,6 +23,7 @@ from trip_agent.tools.render import brief, render
 class EpisodeLimits:
     max_turns: int = 200
     max_idle_turns: int = 2
+    max_refused_turns: int = 5  # consecutive turns whose every call the policy refused
     context_limit: int | None = None
     keep_thinking_in_history: bool = False
     recent_turns: int | None = 6  # turns kept in full; None keeps the whole history in full
@@ -79,7 +80,7 @@ def run_episode(
             messages += turn.brief if i < shortened else turn.full
         return messages
 
-    turns = idle = malformed = prompt_tokens = completion_tokens = 0
+    turns = idle = refused_turns = malformed = prompt_tokens = completion_tokens = 0
     llm_ms = 0.0
 
     while not env.done:
@@ -124,12 +125,26 @@ def run_episode(
             turn.add({"role": "user", "content": NUDGE})
             continue
         idle = 0
+        ran = 0
 
         for call in response.tool_calls:
             if env.done:
                 break
             if call.parse_error or not call.name:
                 malformed += 1
+            refusal = None if call.parse_error else policy.before_tool(env, call.name, call.arguments)
+            if refusal:
+                # The policy blocks the call before it runs, so no tool call is used.
+                env.events.append(
+                    {"type": "refused", "step": env.step, "tool": call.name, "args": call.arguments, "reason": refusal}
+                )
+                refused = {"refused": refusal}
+                turn.add(
+                    {"role": "tool", "tool_name": call.name, "content": render(call.name, refused)},
+                    {"role": "tool", "tool_name": call.name, "content": brief(call.name, refused)},
+                )
+                continue
+            ran += 1
             result = env.call(call.name, call.arguments)
             if call.parse_error:
                 result["warning"] = call.parse_error
@@ -138,6 +153,9 @@ def run_episode(
                 {"role": "tool", "tool_name": call.name, "content": render(call.name, result, note)},
                 {"role": "tool", "tool_name": call.name, "content": brief(call.name, result)},
             )
+        refused_turns = refused_turns + 1 if not ran else 0
+        if refused_turns >= limits.max_refused_turns:
+            env._stop("refused_loop")
 
     policy.finalize(env)
     return EpisodeResult(

@@ -1,0 +1,31 @@
+# Dev tuning, fourth pilot. Same scenarios, seeds and budget as dev-avinash-v2 and v3, so all three pair up.
+# Changes from v3 (code, see docs/PLAN.md "Dev tuning log"):
+#   all variants: add_item, move_item, remove_item and set_hotel look up the travel legs they create
+#     (search-service values, which can be wrong) and report them, so a day no longer costs one call per leg;
+#   verification and recovery: verify_fact is refused, without using a tool call, until the plan has passed
+#     check_itinerary once, and for facts already verified; after each verification the planner shows the
+#     risky facts still left, or says that none are.
+# Data from Supabase, results saved to Supabase. 60 runs (10 scenarios x 2 conditions x 3 variants).
+name: dev-avinash-v4
+split: dev
+horizons: [5]
+variants: [standard, verification, recovery]
+conditions: [clean, corrupted]
+repeats: 1
+corruption: {rate: 0.2, seed: 0}
+budget: {base: 20, per_commitment: 8}
+policy:
+  hours_slack_minutes: 120     # flag opening hours with less margin than this
+  travel_slack_minutes: 20     # flag travel legs with less spare time than max(this, ratio x minutes)
+  travel_error_ratio: 1.0
+  price_error_fraction: 0.6    # flag the largest prices until the rest being 60% too low still fits the budget
+  max_repairs_per_conflict: 3
+llm:
+  model: qwen3.5:9b
+  temperature: 0.6
+  num_ctx: 32768
+  think: false
+history_window: 6
+max_turns: 200
+concurrency: 1
+storage: {backend: supabase, dataset: main}
