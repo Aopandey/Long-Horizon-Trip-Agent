@@ -11,6 +11,7 @@ SUMMARY_METRICS = (
     "valid",
     "fraction_satisfied",
     "false_reliance_items",
+    "harmful_false_facts",
     "commitments_on_false_info",
     "first_error_position",
     "errors_after_first",

@@ -65,7 +65,11 @@ def _conflict_lines(result: dict) -> list[str]:
 def render(tool: str, result: dict, note: str | None = None) -> str:
     """Full text form of a tool result."""
     if "refused" in result:
-        return f"not run, no tool call used: {result['refused']}" + (f"\n{note}" if note else "")
+        if result.get("charged"):
+            text = f"not run, but it used a tool call (calls left: {result.get('tool_calls_remaining')}): "
+        else:
+            text = "not run, no tool call used: "
+        return text + str(result["refused"]) + (f"\n{note}" if note else "")
     lines: list[str] = []
     if "error" in result:
         lines.append(f"error: {result['error']}")
@@ -111,6 +115,9 @@ def render(tool: str, result: dict, note: str | None = None) -> str:
         status = "VALID" if result.get("valid") else "NOT valid"
         cost = result.get("estimated_total_cost")
         cost_text = _money(cost) if cost is not None else "unknown"
+        parts = result.get("cost_breakdown") or {}
+        if cost is not None and parts:
+            cost_text += " (" + ", ".join(f"{name} {_money(value)}" for name, value in parts.items()) + ")"
         lines.append(f"check: {status}, {result.get('satisfied')} constraints satisfied, estimated cost {cost_text}")
         for v in result.get("violations", []):
             line = f"- {v.get('check')}: {v.get('message')}"

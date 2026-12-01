@@ -66,6 +66,9 @@ class RunScore(BaseModel):
     final_items: int
     false_reliance_items: int
     false_reliance_fraction: float | None
+    false_facts_in_plan: int = 0  # unverified corrupted facts the submitted plan relies on
+    harmful_false_facts: int = 0  # ...of which take part in a violation under the true values
+    harmful_false_fact_keys: list[str] = Field(default_factory=list)
     hotel_price_false: bool
     commitments: int
     commitments_on_false_info: int

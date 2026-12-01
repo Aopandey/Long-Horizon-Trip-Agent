@@ -13,7 +13,7 @@ budget:
   base: 20            # tool-call limit = base + per_commitment * horizon
   per_commitment: 5
 policy:
-  hours_slack_minutes: 120
+  hours_slack_minutes: 180
   travel_slack_minutes: 20
   travel_error_ratio: 1.0
   price_error_fraction: 0.6

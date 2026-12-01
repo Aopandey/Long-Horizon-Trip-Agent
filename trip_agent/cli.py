@@ -274,12 +274,14 @@ def report(
     _write_csv(folder / "runs.csv", rows)
     summary = summarize(rows)
     _write_csv(folder / "summary.csv", summary)
-    comparisons = {m: compare_variants(rows, metric=m) for m in ("valid", "fraction_satisfied", "false_reliance_items")}
+    metrics = ("valid", "fraction_satisfied", "false_reliance_items", "harmful_false_facts")
+    comparisons = {m: compare_variants(rows, metric=m) for m in metrics}
     (folder / "comparisons.json").write_text(json.dumps(comparisons, indent=2))
     for row in summary:
         typer.echo(
             f"{row['condition']:>9} H={row['horizon']:<3} {row['variant']:<12} n={row['n']:<3} "
             f"valid={row['valid']} satisfied={row['fraction_satisfied']} false_reliance={row['false_reliance_items']} "
+            f"harmful_false={row['harmful_false_facts']} "
             f"verify={row['verify_calls']} calls={row['tool_calls']}"
         )
     typer.echo(f"wrote {folder}/runs.csv, summary.csv, comparisons.json")

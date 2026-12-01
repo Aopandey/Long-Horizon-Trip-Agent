@@ -3,8 +3,9 @@
 All share the model, tools and budget. They differ only in the system prompt and in what the
 scaffold adds after a tool call:
 - standard: nothing.
-- verification: build first, verify last. verify_fact is refused, without using a tool call, until
-  the plan has passed the agent's own check once, and for facts already verified. Each passing check
+- verification: build first, verify last. verify_fact is refused until the plan has passed the
+  agent's own check once, and for facts already verified (the first 3 refusals in a run are free,
+  later ones use a tool call; see the episode loop). Each passing check
   lists the unverified facts the plan relies on with little margin, riskiest first, and each later
   verification shows what is left on that list.
 - recovery: the same, plus dependency-aware repair. When verify_fact shows that a search result was
@@ -29,7 +30,7 @@ from trip_agent.tools.environment import TripEnvironment
 
 
 class PolicySettings(BaseModel):
-    hours_slack_minutes: int = 120
+    hours_slack_minutes: int = 180
     travel_slack_minutes: int = 20
     travel_error_ratio: float = 1.0
     price_error_fraction: float = 0.6
@@ -141,10 +142,10 @@ EDIT_TOOLS = {"add_item", "move_item", "remove_item", "set_hotel"}
 class VerificationPolicy(StandardPolicy):
     """Build first, verify last.
 
-    verify_fact is refused (no tool call used) until the plan has passed check_itinerary once, and
-    for facts that are already verified. Each passing check lists the unverified facts the plan
-    relies on with little margin, riskiest first; while the plan still passes, every verification
-    shows what is left on that list, so the model knows when it is done.
+    verify_fact is refused until the plan has passed check_itinerary once, and for facts that are
+    already verified (the episode loop makes the first few refusals free). Each passing check lists
+    the unverified facts the plan relies on with little margin, riskiest first; while the plan still
+    passes, every verification shows what is left on that list, so the model knows when it is done.
     """
 
     name = "verification"
