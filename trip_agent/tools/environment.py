@@ -262,6 +262,14 @@ class TripEnvironment:
         self.events.append({"type": "tool", "step": self.step, "tool": name, "args": arguments, "result": result})
         return result
 
+    def charge_refused(self) -> int:
+        """A call the policy refused still uses one unit of the budget; returns the calls left."""
+        if self.budget.consume():
+            self.step += 1
+        if self.budget.remaining == 0:
+            self._stop("budget_exhausted")
+        return self.budget.remaining
+
     def _stop(self, reason: str) -> None:
         self.done = True
         self.stop_reason = self.stop_reason or reason

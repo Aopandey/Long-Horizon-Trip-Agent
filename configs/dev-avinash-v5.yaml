@@ -1,0 +1,32 @@
+# Dev tuning, fifth pilot: the v4 agent with small fixes, now on 1-, 2- and 4-day trips.
+# The H=5 runs use the same scenarios and seeds as v2-v4, so they pair up; H=10 and H=20 are new.
+# Changes from v4 (code, see docs/PLAN.md "Dev tuning log"):
+#   all variants: check_itinerary shows the cost breakdown (hotel, attractions, meals, transit);
+#   verification and recovery: hours_slack_minutes 120 -> 180 (search errors in opening times reach 180 min);
+#     the first 3 refused calls in a run are free, later ones use a tool call (the refused_loop stop is gone);
+#   evaluator: new harmful_false_facts metric next to false_reliance_items.
+# Data from Supabase, results saved to Supabase.
+# 180 runs (30 scenarios x 2 conditions x 3 variants), H=5 first. Runs are resumable: stop and restart any time.
+name: dev-avinash-v5
+split: dev
+horizons: [5, 10, 20]
+variants: [standard, verification, recovery]
+conditions: [clean, corrupted]
+repeats: 1
+corruption: {rate: 0.2, seed: 0}
+budget: {base: 20, per_commitment: 8}   # H=5: 60 calls, H=10: 100, H=20: 180
+policy:
+  hours_slack_minutes: 180     # flag opening hours with less margin than this
+  travel_slack_minutes: 20     # flag travel legs with less spare time than max(this, ratio x minutes)
+  travel_error_ratio: 1.0
+  price_error_fraction: 0.6    # flag the largest prices until the rest being 60% too low still fits the budget
+  max_repairs_per_conflict: 3
+llm:
+  model: qwen3.5:9b
+  temperature: 0.6
+  num_ctx: 32768
+  think: false
+history_window: 6
+max_turns: 400                 # H=20 runs need up to 180 tool calls
+concurrency: 1
+storage: {backend: supabase, dataset: main}

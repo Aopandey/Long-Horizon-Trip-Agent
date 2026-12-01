@@ -88,6 +88,11 @@ class CheckReport(BaseModel):
             "valid": self.valid,
             "satisfied": f"{sum(c.ok for c in self.checks)}/{len(self.checks)}",
             "estimated_total_cost": None if self.total_cost is None else round(self.total_cost, 2),
+            **(
+                {"cost_breakdown": {k: round(v, 2) for k, v in self.cost_breakdown.items() if v is not None}}
+                if self.total_cost is not None
+                else {}
+            ),
             "violations": [
                 {
                     "check": v.name,

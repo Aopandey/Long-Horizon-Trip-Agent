@@ -70,6 +70,8 @@ def test_false_information_is_measured(catalog, monday):
     assert not score.valid
     assert score.violations_by_check.get("opening_hours") == 1
     assert score.false_reliance_items == 1
+    assert score.false_facts_in_plan == 1
+    assert score.harmful_false_facts == 1 and score.harmful_false_fact_keys == ["a_art_museum.close_time"]
     assert score.first_error_position == 4  # the museum is the 4th commitment
     assert score.conflicts_detected == 0 and score.recovery_success_rate is None
 
@@ -81,3 +83,11 @@ def test_detection_and_repair_are_measured(catalog, monday):
     assert score.recovery_success_rate == 1.0
     assert score.false_reliance_items == 0
     assert score.first_error_position == 4  # the original mistake still counts as the first error
+
+
+def test_false_facts_with_enough_margin_are_not_harmful(catalog, monday):
+    lie = {"a_art_museum.close_time": parse_clock("21:00")}  # truly 17:00; the reference visit ends at 17:00
+    score = _run(catalog, monday, reference_script(monday), lie)
+    assert score.valid
+    assert score.false_reliance_items == 1 and score.false_facts_in_plan == 1
+    assert score.harmful_false_facts == 0

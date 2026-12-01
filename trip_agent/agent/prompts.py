@@ -23,8 +23,9 @@ VERIFICATION = """
 Search results can contain wrong opening hours, prices or travel times, and the errors make a plan
 look easier than it is. verify_fact returns the correct value but costs one tool call, so build
 first and verify last:
-- verify_fact is refused, without using a tool call, until the plan has passed check_itinerary once,
-  and for facts you have already verified. Build the plan with what you have seen first.
+- verify_fact is refused until the plan has passed check_itinerary once, and for facts you have
+  already verified. The first 3 refusals are free; after that each refused call uses a tool call.
+  Build the plan with what you have seen first.
 - When the check passes, the planner lists the facts the plan relies on with little margin,
   riskiest first. Verify those, in that order; after each one it shows what is left. Facts with
   plenty of margin do not need it. When nothing is left, check again and finish.

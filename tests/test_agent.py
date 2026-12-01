@@ -175,19 +175,21 @@ def test_verification_refuses_early_and_repeat_verifies_for_free(catalog, monday
     )
 
 
-def test_refused_calls_use_no_budget_and_loops_stop(catalog, monday):
-    env = _env(catalog, monday, LIE)
+def test_first_refusals_are_free_then_each_uses_a_call(catalog, monday):
+    env = _env(catalog, monday, LIE, limit=5)
     llm = ScriptedClient(policy=lambda m: [call("verify_fact", fact_key="a_art_museum.close_time")])
-    result = run_episode(env, make_policy("verification"), llm, EpisodeLimits(max_refused_turns=3))
-    assert result.stop_reason == "refused_loop" and result.turns == 3
-    assert result.tool_calls == 0 and env.budget.remaining == 60
-    assert sum(e["type"] == "refused" for e in result.events) == 3
-    tool_msgs = [m for m in result.messages if m["role"] == "tool"]
-    assert all(m["content"].startswith("not run, no tool call used") for m in tool_msgs)
+    result = run_episode(env, make_policy("verification"), llm, EpisodeLimits(free_refusals=3))
+    assert result.stop_reason == "budget_exhausted"
+    assert result.turns == 3 + 5  # three free refusals, then five that each use a call
+    refused = [e for e in result.events if e["type"] == "refused"]
+    assert [e["charged"] for e in refused] == [False] * 3 + [True] * 5
+    tool_msgs = [m["content"] for m in result.messages if m["role"] == "tool"]
+    assert all(m.startswith("not run, no tool call used") for m in tool_msgs[:3])
+    assert tool_msgs[3].startswith("not run, but it used a tool call (calls left: 4)")
 
 
 def test_each_verification_shows_what_is_left(catalog, monday):
-    env = _env(catalog, monday, LIE)
+    env = _env(catalog, monday)  # no false facts, so every verification matches
     policy = make_policy("verification")
     policy.after_tool(env, "check_itinerary", {}, _reference_plan(env, monday))
     risky = policy.risky(env)
