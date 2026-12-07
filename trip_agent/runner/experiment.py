@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -20,19 +21,22 @@ from pydantic import BaseModel, Field, field_validator
 
 from trip_agent.agent.llm.base import LLMClient
 from trip_agent.agent.llm.ollama import OllamaClient, OllamaSettings
+from trip_agent.agent.llm.scripted import ReferenceClient
 from trip_agent.agent.loop import EpisodeLimits, run_episode
 from trip_agent.agent.policies import POLICIES, PolicySettings, make_policy
 from trip_agent.corruption.corrupt import build_plan, clean_plan
-from trip_agent.env.loader import dataset_hash, load_catalog, load_scenarios
+from trip_agent.env.loader import dataset_hash, load_catalog, load_scenarios, validate_dataset
 from trip_agent.env.models import Catalog, Scenario
 from trip_agent.eval.evaluator import score_run
 from trip_agent.eval.records import Condition, RunRecord, RunScore
+from trip_agent.eval.report import write_report
 from trip_agent.storage.base import Repository, make_repository
 from trip_agent.tools.environment import TripEnvironment
 
 
 class LLMConfig(BaseModel):
-    provider: Literal["ollama"] = "ollama"
+    # "reference" replays each scenario's reference plan with no model: for pipeline tests only.
+    provider: Literal["ollama", "reference"] = "ollama"
     model: str = "qwen3.5:9b"
     host: str | None = None  # default: $OLLAMA_HOST or http://localhost:11434
     temperature: float | None = 0.6
@@ -169,10 +173,11 @@ def execute_run(spec: RunSpec, catalog: Catalog, cfg: ExperimentConfig, llm: LLM
         corruption=plan,
     )
     try:
+        client = llm.for_scenario(scenario) if hasattr(llm, "for_scenario") else llm
         result = run_episode(
             env,
             make_policy(spec.variant, cfg.policy),
-            llm,
+            client,
             EpisodeLimits(
                 max_turns=cfg.max_turns,
                 context_limit=cfg.llm.num_ctx,
@@ -209,7 +214,27 @@ def execute_run(spec: RunSpec, catalog: Catalog, cfg: ExperimentConfig, llm: LLM
 
 
 def make_llm(cfg: ExperimentConfig) -> LLMClient:
+    if cfg.llm.provider == "reference":
+        return ReferenceClient()
     return OllamaClient(cfg.llm.ollama_settings())
+
+
+class PipelineError(RuntimeError):
+    """A stage that cannot succeed as configured: bad data, or no usable model server."""
+
+
+def check_model(cfg: ExperimentConfig) -> str:
+    """Fail fast if the configured model server cannot serve the model with tool calling."""
+    if cfg.llm.provider == "reference":
+        return "reference replay (no model server needed)"
+    settings = cfg.llm.ollama_settings()
+    try:
+        info = OllamaClient(settings).model_info()
+    except Exception as exc:
+        raise PipelineError(f"model server {settings.host} is not usable for {settings.model}: {exc}") from exc
+    if "tools" not in info.get("capabilities", []):
+        raise PipelineError(f"{settings.model} does not report tool-calling support")
+    return f"{settings.model} at {settings.host}"
 
 
 def load_dataset(cfg: ExperimentConfig, repo: Repository) -> tuple[Catalog, list[Scenario]]:
@@ -304,3 +329,42 @@ def result_rows(cfg: ExperimentConfig, repo: Repository | None = None) -> list[d
         row.update(score.model_dump(exclude={"run_key", "experiment", "created_at", "violations_by_check"}))
         rows.append(row)
     return rows
+
+
+def run_pipeline(
+    cfg: ExperimentConfig,
+    out: Path,
+    repo: Repository | None = None,
+    llm_factory: Callable[[ExperimentConfig], LLMClient] = make_llm,
+    progress: Callable[[str], None] = print,
+    retries: int = 2,
+    retry_wait_s: float = 30.0,
+    model_check: Callable[[ExperimentConfig], str] = check_model,
+) -> dict:
+    """Validate the data, check the model, run every pending run, retry failures, score, report.
+
+    Each stage fails fast with a PipelineError. Runs are resumable, so the same call continues an
+    interrupted grid; failed runs are retried up to `retries` times, waiting longer each time.
+    """
+    repo = repo or make_repository(cfg.storage.backend, root=cfg.storage.root, dataset=cfg.storage.dataset)
+    catalog, scenarios = load_dataset(cfg, repo)
+    check = validate_dataset(catalog, scenarios)
+    if not check.ok:
+        raise PipelineError("dataset is invalid: " + "; ".join(check.errors[:5]))
+    progress(f"[1/5] data OK: {len(scenarios)} scenarios, hash {dataset_hash(catalog, scenarios)}")
+    progress(f"[2/5] model OK: {model_check(cfg)}")
+    summary = run_experiment(cfg, repo, llm_factory, progress)
+    attempt = 0
+    while summary["error"] and attempt < retries:
+        attempt += 1
+        progress(f"retrying {summary['error']} failed runs (attempt {attempt}/{retries})")
+        time.sleep(retry_wait_s * attempt)
+        summary = run_experiment(cfg, repo, llm_factory, progress)
+    progress(f"[3/5] runs: {summary}")
+    scores = evaluate_experiment(cfg, repo)
+    progress(f"[4/5] scored {len(scores)} runs")
+    rows = result_rows(cfg, repo)
+    folder = out / cfg.name
+    write_report(rows, folder)
+    progress(f"[5/5] report: {folder}/summary.csv, runs.csv, comparisons.json")
+    return {**summary, "scored": len(scores), "report": str(folder)}

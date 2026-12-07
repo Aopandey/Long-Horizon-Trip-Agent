@@ -1,6 +1,6 @@
 # Implementation and tuning plan
 
-**Status:** The core implementation, the dataset and Supabase are done; dev tuning has started. Teammate setup is in [INSTRUCTIONS.md](../INSTRUCTIONS.md), the data format in [DATA_FORMAT.md](DATA_FORMAT.md). Open items are listed at the end.
+**Status:** Done. Five dev tuning rounds ran; `dev-avinash-v5` (180 runs, horizons 5, 10 and 20) is the final run. The planned 720-run evaluation on the eval split was not run. Results and the final report: [README](../README.md), [final-report.pdf](final-report.pdf). Teammate setup is in [INSTRUCTIONS.md](../INSTRUCTIONS.md), the data format in [DATA_FORMAT.md](DATA_FORMAT.md). Open items are listed at the end.
 
 ## Context
 
@@ -96,9 +96,9 @@ Computed by `eval/evaluator.py` after a run, from the stored record:
 2. **Dataset (done).** 80 scenarios (40 dev, 40 eval) in `data/`, rebuilt by `scripts/generate_synthetic_data.py`; `validate` passes, hash `f3270941decf0d9a`.
 3. **Supabase (done).** Schema applied, dataset imported as `main`, round trip verified (same hash from files and from Supabase).
 4. **Model (done).** `qwen3.5:9b` runs on a Mac (9 GB of memory, about 12 minutes per 1-day run) and on a teammate's RTX 3080 (about 2 minutes per 1-day run).
-5. **Dev tuning (in progress).** Named configs run against Supabase; see the tuning log below. Iterate until the sanity targets hold.
-6. **Freeze and evaluate.** Tag, run the 720 eval runs once.
-7. **Analysis and report.** Tables and plots by horizon and condition; error-propagation case studies from the event logs.
+5. **Dev tuning (done).** Five named rounds against Supabase; see the tuning log below. v5 is the final run.
+6. **Freeze and evaluate (not run).** The team ran out of GPU time; the eval split stays untouched and the 720-run evaluation remains future work.
+7. **Analysis and report (done).** Paired comparisons by horizon, condition and variant on the v5 runs; final slides and [final-report.pdf](final-report.pdf).
 
 ## Dev tuning log
 
@@ -110,7 +110,7 @@ All H=5 dev runs: 10 scenarios x 2 conditions x 3 variants, one repeat, paired s
 | `dev-avinash-v2` | budget 20 + 8H (60 calls), bounded context | 21/60 | Of 39 invalid runs, 32 failed the agent's own check (plan never finished) and 7 were fooled by a false fact. Corrupted: standard 5 fooled + 3 unfinished, verification 1 + 7, recovery 1 + 8. Verification worked but spent 22-29 calls, mostly before the first check; 46% of its verifications were facts not in the final plan. Recovery removed items on ordinary conflicts (2 per clean run). The 4-day check (`dev-avinash-v2-long`, 180 calls) peaked at 20.4K prompt tokens but ended 24-36 violations short. |
 | `dev-avinash-v3` | build first, verify last; recovery repairs only proven-false facts; item conflicts on add/move; back-and-forth notice | 28/60 | Paired with v2: 14 runs gained, 7 lost (sign test p = 0.19). Corrupted valid: standard 2, verification 3, recovery 3. Clean: all 19 runs that reached a passing plan ended valid; the 10 failures never reached one. Calls lost per run: 8-12 travel lookups (one per leg), 4-11 verifications before the plan passed in the verifying variants, and about half of all verifications after a pass were off the list. The standard agent verifies 10-22 facts per run on its own. A separate verification budget was rejected earlier: it would give the verifying variants more calls than standard. |
 | `dev-avinash-v4` | edits report the travel legs they create; early and repeat verifications refused at no cost; remaining verify list after each verification | 40/60 | Paired with v3: 17 gained, 5 lost (sign test p = 0.017). Clean: standard 8, verification 8, recovery 9. Corrupted: standard 4, verification 5, recovery 6 (not significant at n = 10). 17 runs ran out of calls (v3: 31); runs that finished were 38/42 valid; 9.4 verifications per run (v3: 14.3). False-reliance items rose to 64 because more plans were complete and less was verified, but most of those facts were harmless: harmful false facts in final plans were standard 8 of 17, verification 5 of 37, recovery 4 of 25. One harmful opening time was missed (shifted 180 min, 150 min of margin), 5 of 16 unfinished runs ended over budget, and one run was stopped by the refused-turns rule with 25 calls left while re-verifying prices it could not reconcile with the hidden transit costs. |
-| `dev-avinash-v5` | cost breakdown in the check; hours_slack 180; first 3 refusals free, then one call each (no refused_loop); harmful_false_facts metric; horizons 5, 10 and 20 (180 runs) | pending | First dev test of 2- and 4-day trips with the tuned agent. H=5 pairs with v2-v4. |
+| `dev-avinash-v5` | cost breakdown in the check; hours_slack 180; first 3 refusals free, then one call each (no refused_loop); harmful_false_facts metric; horizons 5, 10 and 20 (180 runs) | 54/180 | Final run. Valid: 1 day 35/60, 2 days 12/60, 4 days 7/60; runs that used every call 38%, 78%, 90%. With wrong facts (all lengths) standard 1/30, verification 8/30, recovery 8/30; each verifying variant beat standard on 7 trips and lost none (sign test p = 0.016), and recovery met more constraints on 22 of 25 differing trips (p < 0.001). With correct facts no significant difference. 1-day H=5 vs v4: 7 gained, 12 lost (p = 0.36, noise); the standard agent's corrupted 1-day drop to 0 came from its own erratic checking (fooled 6 times, verifying at most one fact in 5 of those runs; 36-40 verifications in 3 runs that ran out of calls), not from the refusal change, which never applies to it. The agent uses about 9 calls per stop at every length while the budget per stop falls from 12 to 10 and 9, which is why longer trips run out. |
 
 ## Open items
 

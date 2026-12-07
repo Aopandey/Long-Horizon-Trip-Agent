@@ -1,0 +1,48 @@
+# The whole system in containers: an Ollama model server, a one-off model download, and the agent.
+#
+#   docker compose up agent                    # pull the model once, then run the default pipeline
+#   docker compose run --rm agent pipeline configs/dev-avinash-v5.yaml
+#   docker compose run --rm --no-deps agent pipeline configs/ci-reference.yaml   # offline, no model
+#
+# NVIDIA GPU: add -f docker-compose.gpu.yml after docker compose.
+# Supabase keys and model settings come from .env (optional; local storage works without it).
+services:
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}   # pin a version tag here for exact reproduction
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  model-pull:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    command: ["pull", "${TRIP_AGENT_MODEL:-qwen3.5:9b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  agent:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - ./runs_local:/app/runs_local
+      - ./reports:/app/reports
+    depends_on:
+      ollama:
+        condition: service_healthy
+      model-pull:
+        condition: service_completed_successfully
+    command: ["pipeline", "configs/example.yaml"]
+
+volumes:
+  ollama-models:

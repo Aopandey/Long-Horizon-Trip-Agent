@@ -1,0 +1,10 @@
+# Give the model server an NVIDIA GPU: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up agent
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
