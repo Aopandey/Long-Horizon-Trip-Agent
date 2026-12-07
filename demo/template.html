@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Agent Demo: 5 recorded trips</title>
+<style>
+/* VOICE: clear and calm, for a projector; one warning colour.
+   IDEA: an architect's city model on a table, with a flight recorder replaying the agent's run over it.
+   PICTURE: an isometric Boston of white district plinths and grey blocks; booked stops rise in blue, wrong facts float as orange diamonds, checks drop a beam.
+   COLOUR and TYPE: the deck's palette: ink #16213A, cool paper, blue for checked truth, orange for wrong facts; system fonts only, so it runs offline.
+   LAYOUT: title band; model left with the sidebar (budget, agent's words, log) right; timeline and controls under the model; stacks below 980px. */
+:root{color-scheme:light;--bg:#E9EEF2;--card:#FFFFFF;--ink:#16213A;--muted:#5A6478;--line:#D3DBE1;--blue:#2B5C9C;--blue2:#4A7CC0;--orange:#E0703A;--ok:#1F7A55}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:-.01em}
+.trips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.trips button{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:7px 14px 7px 8px;min-height:44px;cursor:pointer;font:600 15px system-ui,sans-serif;color:var(--ink)}
+.trips button .num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#E3E9EE;font-variant-numeric:tabular-nums}
+.trips button small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.trips button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.trips button[aria-pressed=true] small{color:#C9D3E0}.trips button[aria-pressed=true] .num{background:#2E3B57}
+.blurb{margin:0 0 12px;font-size:15px;max-width:980px}
+.wrap{max-width:1480px;margin:0 auto;padding:16px max(2vw,14px) 18px;display:flex;flex-direction:column;height:100vh;min-height:620px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 20px;margin-bottom:12px}
+header h1{margin:0;font-size:clamp(24px,2.6vw,34px);line-height:1.05;font-weight:600}
+header p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px}
+.seg button{border:0;background:none;cursor:pointer;padding:10px 18px;border-radius:999px;font:600 15px system-ui,sans-serif;color:var(--muted);min-height:44px}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible,li:focus-visible{outline:3px solid var(--blue2);outline-offset:2px}
+.grid{display:grid;grid-template-columns:250px minmax(0,1fr) 410px;grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"stack stage side" "stack bottom side";gap:14px;flex:1;min-height:0}
+.stage{grid-area:stage}.side{grid-area:side}.bottom{grid-area:bottom}
+.stack{grid-area:stack;padding:12px 14px;min-height:0;overflow:auto}
+.ph{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#7A8798}
+.ph small{font-size:11.5px;font-weight:400;letter-spacing:0;text-transform:none}
+.layers{list-style:none;margin:0 0 12px;padding:0}
+.layer{position:relative;border:1px solid var(--line);border-radius:9px;padding:5px 9px 6px;background:#F7F9FB;opacity:.45;transition:opacity .2s,background-color .2s,border-color .2s}
+.layer+.layer{margin-top:10px}
+.layer+.layer::before{content:"";position:absolute;left:22px;top:-11px;height:10px;border-left:2px solid #C9D3DD}
+.layer .ln{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-weight:600;font-size:13.5px}
+.layer code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#7A8798;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.layer .lv{font-size:12.5px;color:var(--muted);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.layer.idle{opacity:1}
+.layer.on{opacity:1;background:#EEF3FA;border-color:#B9CCE6}.layer.on+.layer.on::before{border-color:var(--blue2)}
+.layer.bad{opacity:1;background:#FCEFE7;border-color:#F0B48F}.layer.bad .lv{color:#9A4316}
+.layer.ok{opacity:1;background:#E6F3EC;border-color:#9CCBB2}.layer.ok .lv{color:#1F5E43}
+.layer.off{opacity:.35}
+.tools{list-style:none;margin:0;padding:0}
+.tools li{display:grid;grid-template-columns:minmax(0,1fr) 56px 24px;align-items:center;gap:6px;padding:1px 5px;border-radius:6px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+.tools li.zero{color:#A3AEBB}.tools li.cur{background:#E6EEF8;font-weight:700}
+.tools .bar{height:7px;border-radius:4px;background:#E9EEF2;overflow:hidden}.tools .bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .3s}
+.tools li b{text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:1240px){.wrap{height:auto;display:block}.grid{grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:520px auto auto;grid-template-areas:"stage side" "bottom side" "stack stack"}.stack{display:grid;grid-template-columns:1fr 1fr;gap:0 22px;overflow:visible}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px}
+.stage{position:relative;overflow:hidden;background:linear-gradient(#F4F7F9,#E3EAEF)}
+.stage svg{display:block;width:100%;height:100%}
+#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:80%;padding:9px 14px;border-radius:10px;font-weight:600;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center;color:#fff}
+#toast.show{opacity:1}#toast.bad{background:var(--orange)}#toast.good{background:var(--blue)}#toast.info{background:var(--ink)}
+.legend{position:absolute;left:12px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.85);padding:6px 10px;border-radius:8px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.side{display:flex;flex-direction:column;gap:14px;min-height:0}
+.stats{padding:12px 16px}
+.kv4{display:grid;grid-template-columns:1fr auto 1fr auto;gap:3px 12px;font-size:13.5px;color:var(--muted)}
+.kv4 b{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}.kv4 span,.kv span{white-space:nowrap}
+.kv{font-size:13.5px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:14px;color:var(--muted)}
+.kv b{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.meter{height:9px;border-radius:5px;background:#E3E9EE;overflow:hidden;margin:6px 0 10px}
+.meter i{display:block;height:100%;width:0;background:var(--blue);transition:width .3s}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:var(--muted)}.srow b{color:var(--ink);font-variant-numeric:tabular-nums}
+.chip{display:inline-block;padding:5px 12px;border-radius:999px;font-weight:600;font-size:14px;background:#E3E9EE}
+.chip.ok{background:var(--ok);color:#fff}.chip.bad{background:var(--orange);color:#fff}
+.now{display:flex;flex-direction:column;flex:3;min-height:0;padding:12px 16px 10px}
+.now-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.now-h b{font-size:15px}.now-h span{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.now-body{overflow:auto;min-height:0;flex:1;font-size:13.5px;padding-top:6px}
+.lbl{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#7A8798;margin:7px 0 2px}
+#now-say{margin:0;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#now-say.open{display:block}
+#now-more{border:0;background:none;padding:2px 0;color:var(--blue);font:600 12.5px system-ui,sans-serif;cursor:pointer}
+#now-call{display:block;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#F1F4F7;border-radius:7px;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
+#now-res{list-style:none;margin:0;padding:0}#now-res li{padding:1px 0}#now-res li.bad{color:#C25A28;font-weight:600}#now-res li.good{color:var(--blue);font-weight:600}
+#now-truth{margin-top:8px;padding:7px 9px;border-radius:7px;background:#FCEFE7;color:#9A4316;font-size:13px}#now-truth b{display:block;margin-bottom:2px}
+.log{position:relative;padding:6px;overflow:auto;flex:1;min-height:96px}
+.log ol{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:28px 1fr;gap:6px;padding:5px 6px;border-radius:7px;font-size:13px;color:var(--muted);cursor:pointer}
+.log li .n{text-align:right;color:#9AA5B5;font-variant-numeric:tabular-nums}
+.log li.on{background:#E6EEF8;color:var(--ink)}.log li.future{opacity:.4}
+.log li.bad{color:var(--orange)}.log li.good{color:var(--blue)}
+.bottom{padding:12px 14px}
+#tl{position:relative;height:62px;border-radius:8px;background:#F1F4F7;overflow:hidden}
+.meal{position:absolute;top:0;bottom:0;background:rgba(43,92,156,.07)}
+.meal span{position:absolute;bottom:2px;left:5px;font-size:11.5px;color:var(--muted)}
+.blk{position:absolute;top:7px;height:32px;border-radius:6px;background:var(--blue);color:#fff;font-size:12.5px;font-weight:600;padding:6px 7px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:left .4s,width .4s}
+.blk.m{background:var(--blue2)}.blk.bad{background:var(--orange)}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.ctl button,.ctl select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;min-height:44px;min-width:44px;font:600 15px system-ui,sans-serif;padding:0 14px;cursor:pointer}
+.ctl button.main{background:var(--ink);color:#fff;border-color:var(--ink);min-width:96px}
+.ctl input[type=range]{flex:1;min-width:140px;accent-color:var(--blue)}
+.ctl label{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:6px}
+#end{position:absolute;inset:auto 50% 50% auto;transform:translate(50%,50%);width:min(440px,90%);padding:18px 20px;box-shadow:0 18px 40px rgba(22,33,58,.18);display:none}
+#end.show{display:block}
+#end h2{margin:0 0 6px;font-size:26px}#end p{margin:6px 0;color:var(--muted)}#end ul{margin:8px 0 0;padding-left:18px}
+@media (max-width:980px){.wrap{height:auto;display:block}.grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"stage" "bottom" "side" "stack";height:auto}.stack{display:block}.stage svg{height:auto;max-height:70vh}.now{max-height:380px}.log{min-height:180px;max-height:260px}#end{position:fixed;z-index:5}}
+@media (prefers-reduced-motion:reduce){.meter i,.blk,#toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1>Trip agent demo: 5 recorded trips</h1>
+  <p id="sub"></p></div>
+</header>
+<nav class="trips" id="trips" aria-label="Pick a trip"></nav>
+<p class="blurb" id="blurb"></p>
+<div class="grid">
+  <aside class="card stack" aria-label="Call stack and tools">
+    <div><h2 class="ph">Call stack <small>this step, top to bottom</small></h2><ol class="layers" id="layers"></ol></div>
+    <div><h2 class="ph">Tools <small>calls so far</small></h2><ul class="tools" id="tools"></ul></div>
+  </aside>
+  <div class="card stage" id="stage">
+    <svg id="map" role="img" aria-label="Isometric map of the agent's run"></svg>
+    <div id="toast" role="status"></div>
+    <div class="legend"><span><i class="sw" style="background:var(--blue)"></i>booked stop</span><span><i class="sw" style="background:var(--ink)"></i>hotel</span><span><i class="sw" style="background:var(--orange)"></i>wrong fact it has not checked</span><span><i class="sw" style="border:2px dashed var(--blue);background:none"></i>required sight</span></div>
+    <section class="card" id="end" role="dialog" aria-label="Result"><h2 id="end-h"></h2><p id="end-p"></p><ul id="end-ul"></ul>
+      <div class="ctl"><button id="end-next" class="main">Next trip ▶</button><button id="end-close">Close</button></div></section>
+  </div>
+  <aside class="side">
+    <section class="card stats" aria-live="polite">
+      <div class="srow"><span class="chip" id="status">Planning</span><span>Calls used <b id="calls">0 / 60</b></span></div>
+      <div class="meter"><i id="meter"></i></div>
+      <div class="kv4"><span>Facts checked</span><b id="ver">0</b><span>Wrong facts seen</span><b id="seen">0</b><span>Wrong caught</span><b id="caught">0</b><span>Repairs</span><b id="reps">0</b></div>
+      <div class="kv" style="margin-top:3px"><span>Plan cost</span><b id="cost">–</b><span>Model time so far</span><b id="mtime">0 s</b></div>
+    </section>
+    <section class="card now" aria-label="Current step">
+      <div class="now-h"><b id="now-step">Ready</b><span id="now-meta"></span></div>
+      <div class="now-body" id="now-body">
+        <div class="lbl">The model thinks</div><p id="now-say"></p><button id="now-more" hidden>Show all ▾</button>
+        <div class="lbl">It calls</div><code id="now-call">–</code>
+        <div class="lbl">The tool answers</div><ul id="now-res"></ul>
+        <div id="now-truth" hidden></div>
+      </div>
+    </section>
+    <section class="card log" aria-label="Tool calls"><ol id="list"></ol></section>
+  </aside>
+<section class="card bottom">
+  <div id="tl" aria-label="Day plan"></div>
+  <div class="ticks" id="ticks"></div>
+  <div class="ctl">
+    <button id="prev" aria-label="Previous step">◀</button><button id="play" class="main">Play</button><button id="next" aria-label="Next step">▶</button>
+    <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Step">
+    <label><input type="checkbox" id="truth" checked> Show hidden truth</label>
+  </div>
+</section>
+</div>
+</div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const K = 100, P = new Map(D.places.map(p => [p.id, p])), NAME = id => P.get(id)?.n || id;
+const iso = (x, y, z = 0) => [(x + y) * .866 * K, (x - y) * .5 * K - z];
+const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const pts = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+const svg = $('map'); const VB = [-440, -350, 640, 520]; svg.setAttribute('viewBox', VB.join(' '));
+const defs = el('defs', {}, svg);
+defs.innerHTML = '<radialGradient id="glow"><stop offset="0" stop-color="#4A7CC0" stop-opacity=".55"/><stop offset="1" stop-color="#4A7CC0" stop-opacity="0"/></radialGradient>' +
+  '<linearGradient id="beamB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B5C9C" stop-opacity="0"/><stop offset="1" stop-color="#2B5C9C" stop-opacity=".75"/></linearGradient>' +
+  '<linearGradient id="beamO" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E0703A" stop-opacity="0"/><stop offset="1" stop-color="#E0703A" stop-opacity=".85"/></linearGradient>';
+const L = name => el('g', {id: name}, svg);
+const gWater = L('water'), gTiles = L('tiles'), gRings = L('rings'), gBlocks = L('blocks'), gNames = L('names'), gRoute = L('route'), gFx = L('fx'), gAgent = L('agent'), gTop = L('top');
+// water: harbour to the east, the river between Cambridge and Boston
+el('polygon', {points: pts([iso(1.95, -3), iso(4, -3), iso(4, 3), iso(1.95, 3)].map(p => p)), fill: '#C9DDEA'}, gWater);
+el('polyline', {points: pts([[-4.6, 1.0], [-3.0, 1.18], [-1.6, 1.32], [-0.6, 1.5], [0.4, 1.74], [1.3, 1.92], [2.2, 2.1]].map(([x, y]) => iso(x, y))), fill: 'none', stroke: '#BBD5E6', 'stroke-width': 30, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}, gWater);
+function boxFaces(x, y, h, H) {
+  const top = [iso(x - h, y - h, H), iso(x + h, y - h, H), iso(x + h, y + h, H), iso(x - h, y + h, H)];
+  const east = [iso(x + h, y - h), iso(x + h, y + h), iso(x + h, y + h, H), iso(x + h, y - h, H)];
+  const south = [iso(x - h, y - h), iso(x + h, y - h), iso(x + h, y - h, H), iso(x - h, y - h, H)];
+  return [top, east, south];
+}
+for (const [name, [x, y]] of Object.entries(D.hoods).sort((a, b) => (a[1][0] - a[1][1]) - (b[1][0] - b[1][1]))) {
+  const [t, e, s] = boxFaces(x, y, .45, 7);
+  el('polygon', {points: pts(e), fill: '#D7DFE5'}, gTiles); el('polygon', {points: pts(s), fill: '#C8D2DA'}, gTiles);
+  el('polygon', {points: pts(t), fill: '#FFFFFF', stroke: '#E1E7EC'}, gTiles);
+  const [lx, ly] = iso(x + .45, y - .45);
+  const tx = el('text', {x: lx, y: ly + 17, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, fill: '#6B7889', stroke: '#F4F7F9', 'stroke-width': 4, 'paint-order': 'stroke', 'font-family': 'system-ui, sans-serif'}, gNames); tx.textContent = name;
+}
+// places
+const SIZE = {attraction: [.085, 12], restaurant: [.065, 9], hotel: [.1, 22]};
+const COL = {attraction: ['#C3CFD8', '#9DAFBC', '#8597A6'], restaurant: ['#D6D2C9', '#B6B1A6', '#9F998D'], hotel: ['#B7C2D3', '#95A2B6', '#7E8CA2'],
+  stop: ['#4A7CC0', '#2B5C9C', '#224B80'], hotelOn: ['#3A4763', '#16213A', '#0F182B'], bad: ['#F09A6A', '#E0703A', '#C25A28']};
+const marks = new Map();
+for (const p of [...D.places].sort((a, b) => (a.x - a.y) - (b.x - b.y))) {
+  const [half, base] = SIZE[p.k], g = el('g', {}, gBlocks);
+  const faces = [0, 1, 2].map(() => el('polygon', {}, g));
+  const t = el('title', {}, g); t.textContent = p.n;
+  marks.set(p.id, {p, half, base, h: base, target: base, faces, col: COL[p.k], drawn: -1});
+}
+function drawRings(ids) {
+  gRings.textContent = '';
+  for (const id of ids) if (P.has(id)) { const [cx, cy] = iso(P.get(id).x, P.get(id).y); el('ellipse', {cx, cy, rx: 24, ry: 14, fill: 'none', stroke: '#2B5C9C', 'stroke-width': 2, 'stroke-dasharray': '4 3'}, gRings); }
+}
+// words for a fact: "closes 13:00", "$8 a person", "33 min"
+const money = v => '$' + (Number.isInteger(+v) ? +v : (+v).toFixed(2));
+function factVal(key, v) {
+  if (key.startsWith('travel:')) return `${v} min`;
+  if (key.endsWith('.open_time')) return `opens ${v}`;
+  if (key.endsWith('.close_time')) return `closes ${v}`;
+  if (key.endsWith('.price_per_night')) return `${money(v)} a night`;
+  if (key.endsWith('.price_per_person')) return `${money(v)} a person`;
+  return String(v);
+}
+const rawVal = (key, v) => key.startsWith('travel:') ? `${v} min` : key.endsWith('price_per_night') || key.endsWith('price_per_person') ? money(v) : String(v);
+const factWho = (key, ids) => key.startsWith('travel:') ? `${NAME(ids[0])} → ${NAME(ids[1])} is` : NAME(ids[0]);
+const factLine = f => `${factWho(f.key, f.ids)} ${factVal(f.key, f.truth)} (search said ${rawVal(f.key, f.shown)})`;
+function drawBlock(mk) {
+  if (Math.abs(mk.drawn - mk.h) < .05 && mk.colDrawn === mk.col) return;
+  const f = boxFaces(mk.p.x, mk.p.y, mk.half, mk.h);
+  f.forEach((pp, i) => { mk.faces[i].setAttribute('points', pts(pp)); mk.faces[i].setAttribute('fill', mk.col[i]); });
+  mk.drawn = mk.h; mk.colDrawn = mk.col;
+}
+const topOf = (id, extra = 0) => { const mk = marks.get(id); return iso(mk.p.x, mk.p.y, mk.h + extra); };
+// agent
+const shadow = el('ellipse', {rx: 10, ry: 5, fill: '#16213A', opacity: .18}, gAgent);
+const halo = el('circle', {r: 30, fill: 'url(#glow)'}, gAgent);
+const dot = el('circle', {r: 8, fill: '#FFFFFF', stroke: '#2B5C9C', 'stroke-width': 3}, gAgent);
+let ag = {x: -140, y: -60, gx: -140, gy: -60, tx: -140, ty: -60, tgx: -140, tgy: -60};
+const fx = [];
+// state, rebuilt from the steps so the scrubber can jump anywhere
+let tripIx = 0, run = D.trips[0], idx = -1, playing = false, timer = null;
+function stateAt(i) {
+  const st = {items: new Map(), hotel: null, lies: new Map(), verified: new Map(), calls: 0, ver: 0, reps: 0, check: null, done: false, cost: null, ms: 0};
+  for (let k = 0; k <= i; k++) {
+    const s = run.steps[k]; if (s.left != null) st.calls = run.limit - s.left; if (s.m) st.ms += s.m.ms;
+    for (const f of s.fx) {
+      if (f.k === 'hotel') { st.hotel = f.id; st.check = null; }
+      else if (f.k === 'add' || f.k === 'move') { st.items.set(f.item.id, f.item); st.check = null; }
+      else if (f.k === 'rm') { st.items.delete(f.id); st.check = null; }
+      else if (f.k === 'repair') { st.reps++; f.rm.forEach(id => st.items.delete(id)); st.check = null; }
+      else if (f.k === 'lie') st.lies.set(f.key, f);
+      else if (f.k === 'verify') { st.ver++; st.verified.set(f.key, f); if (f.wrong) st.check = null; }
+      else if (f.k === 'check') { st.check = f; if (f.cost != null) st.cost = f.cost; }
+      else if (f.k === 'finish') st.done = true;
+    }
+  }
+  if (i === run.steps.length - 1) st.done = true;
+  return st;
+}
+const legKey = (a, b) => [a, b].sort().join('|');
+function wrongFor(st) {
+  const places = new Set(), legs = new Set();
+  for (const [key, f] of st.lies) { if (st.verified.has(key)) continue; if (key.startsWith('travel:')) legs.add(legKey(f.ids[0], f.ids[1])); else places.add(f.ids[0]); }
+  return {places, legs};
+}
+const ordered = st => [...st.items.values()].sort((a, b) => mins(a.st) - mins(b.st));
+let diamonds = [];
+function render(st) {
+  const truth = $('truth').checked, wrong = wrongFor(st), plan = ordered(st), planned = new Set(plan.map(x => x.p));
+  for (const [id, mk] of marks) {
+    const stop = planned.has(id), hot = id === st.hotel, bad = truth && stop && wrong.places.has(id);
+    mk.target = stop ? 54 : hot ? 40 : mk.base;
+    mk.col = bad ? COL.bad : stop ? COL.stop : hot ? COL.hotelOn : COL[mk.p.k];
+    if (reduce) mk.h = mk.target;
+  }
+  gRoute.textContent = ''; gTop.textContent = ''; diamonds = [];
+  const seq = st.hotel ? [st.hotel, ...plan.map(x => x.p), st.hotel] : plan.map(x => x.p);
+  for (let k = 0; k + 1 < seq.length; k++) {
+    if (seq[k] === seq[k + 1]) continue;
+    const ma = marks.get(seq[k]), mb = marks.get(seq[k + 1]);
+    const A = iso(ma.p.x, ma.p.y, ma.target), B = iso(mb.p.x, mb.p.y, mb.target);
+    const d = Math.hypot(B[0] - A[0], B[1] - A[1]), C = [(A[0] + B[0]) / 2, Math.min(A[1], B[1]) - 30 - d * .12];
+    const bad = truth && wrong.legs.has(legKey(seq[k], seq[k + 1]));
+    el('path', {d: `M${A} Q${C} ${B}`, fill: 'none', stroke: bad ? '#E0703A' : '#2B5C9C', 'stroke-width': bad ? 3.5 : 2.5, 'stroke-dasharray': bad ? '7 5' : 'none', opacity: .9}, gRoute);
+  }
+  plan.forEach((it, n) => {
+    const mk = marks.get(it.p), [x, y] = iso(mk.p.x, mk.p.y, mk.target + 14), bad = truth && wrong.places.has(it.p);
+    el('circle', {cx: x, cy: y, r: 10, fill: bad ? '#E0703A' : '#16213A'}, gTop);
+    const t = el('text', {x, y: y + 4.5, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, fill: '#fff', 'font-family': 'system-ui, sans-serif'}, gTop); t.textContent = n + 1;
+  });
+  if (st.hotel) { const mk = marks.get(st.hotel), [x, y] = iso(mk.p.x, mk.p.y, mk.target + 14);
+    el('rect', {x: x - 9, y: y - 9, width: 18, height: 18, rx: 4, fill: '#16213A'}, gTop);
+    const t = el('text', {x, y: y + 4.5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: '#fff', 'font-family': 'system-ui, sans-serif'}, gTop); t.textContent = 'H'; }
+  if (truth) for (const id of wrong.places) if (!planned.has(id) && marks.has(id)) {
+    const mk = marks.get(id); const g = el('g', {}, gTop); el('rect', {x: -3.5, y: -3.5, width: 7, height: 7, fill: '#E0703A', opacity: .85, transform: 'rotate(45)'}, g);
+    diamonds.push({g, id, ph: Math.random() * 6});
+  }
+  // timeline
+  const sc = run.scenario, tl = $('tl'), d0 = mins(sc.day[0]), d1 = mins(sc.day[1]), X = t => (mins(t) - d0) / (d1 - d0) * 100;
+  tl.textContent = '';
+  for (const [meal, [a, b]] of Object.entries(sc.meals)) { const w = document.createElement('div'); w.className = 'meal'; w.style.left = X(a) + '%'; w.style.width = (X(b) - X(a)) + '%';
+    const s = document.createElement('span'); s.textContent = meal + ' window'; w.appendChild(s); tl.appendChild(w); }
+  for (const it of plan) { const b = document.createElement('div'); b.className = 'blk' + (it.m ? ' m' : '') + (truth && wrong.places.has(it.p) ? ' bad' : '');
+    b.style.left = X(it.st) + '%'; b.style.width = Math.max(2, X(it.en) - X(it.st)) + '%'; b.textContent = NAME(it.p); b.title = `${NAME(it.p)} ${it.st}–${it.en}`; tl.appendChild(b); }
+  $('calls').textContent = `${st.calls} / ${run.limit}`; $('meter').style.width = (100 * st.calls / run.limit) + '%';
+  $('ver').textContent = st.ver; $('seen').textContent = st.lies.size; $('caught').textContent = [...st.verified.values()].filter(f => f.wrong).length; $('reps').textContent = st.reps;
+  $('cost').textContent = st.cost != null ? `${money(Math.round(st.cost))} of ${money(run.scenario.budget)} budget` : '–'; $('mtime').textContent = dur(st.ms);
+  const chip = $('status');
+  if (st.done) { chip.textContent = run.valid ? 'Valid on the true facts' : run.outcome === 'unfinished' ? 'Out of calls, plan not working' : 'Invalid on the true facts'; chip.className = 'chip ' + (run.valid ? 'ok' : 'bad'); }
+  else if (st.check) { chip.textContent = st.check.ok ? 'Passes its own check' : `Its check finds ${st.check.viol.length} problem(s)`; chip.className = 'chip'; }
+  else { chip.textContent = 'Planning'; chip.className = 'chip'; }
+}
+// effects
+const speed = () => Number($('speed').value);
+function toast(text, kind) { const t = $('toast'); t.textContent = text; t.className = 'show ' + kind; clearTimeout(toast.h); toast.h = setTimeout(() => t.className = '', 2600 / speed()); }
+function pulse(id, color, size = 50) {
+  const [cx, cy] = iso(P.get(id).x, P.get(id).y), e = el('ellipse', {cx, cy, fill: 'none', stroke: color, 'stroke-width': 2.5}, gFx);
+  fx.push({t: 0, dur: 1.1, f: k => { e.setAttribute('rx', 8 + k * size); e.setAttribute('ry', (8 + k * size) * .58); e.setAttribute('opacity', 1 - k); }, end: () => e.remove()});
+}
+function beam(id, wrong, text) {
+  const [x, y] = topOf(id), r = el('rect', {x: x - 8, y: VB[1], width: 16, height: Math.max(0, y - VB[1]), fill: wrong ? 'url(#beamO)' : 'url(#beamB)', opacity: 0}, gFx);
+  const t = el('text', {x: x + 14, y: y - 34, 'font-size': 13, 'font-weight': 600, fill: wrong ? '#C25A28' : '#2B5C9C', 'font-family': 'system-ui, sans-serif', opacity: 0}, gFx); t.textContent = text;
+  fx.push({t: 0, dur: 2.2, f: k => { const o = Math.sin(Math.PI * k); r.setAttribute('opacity', o); t.setAttribute('opacity', Math.min(1, o * 1.6)); }, end: () => { r.remove(); t.remove(); }});
+}
+function arc(a, b) {
+  const A = topOf(a), B = topOf(b), C = [(A[0] + B[0]) / 2, Math.min(A[1], B[1]) - 40];
+  const p = el('path', {d: `M${A} Q${C} ${B}`, fill: 'none', stroke: '#4A7CC0', 'stroke-width': 2, 'stroke-dasharray': '3 4'}, gFx);
+  fx.push({t: 0, dur: 1, f: k => p.setAttribute('opacity', 1 - k), end: () => p.remove()});
+}
+function aim(id) { if (!marks.has(id)) return; const mk = marks.get(id), [x, y] = iso(mk.p.x, mk.p.y, mk.target + 40), [gx, gy] = iso(mk.p.x, mk.p.y); ag.tx = x; ag.ty = y; ag.tgx = gx; ag.tgy = gy; }
+function play(s, prev) {
+  let focus = null;
+  for (const f of s.fx) {
+    if (f.k === 'focus' && f.ids.length) { f.ids.forEach(id => P.has(id) && pulse(id, '#4A7CC0', 26)); focus = f.ids[0]; }
+    else if (f.k === 'hotel') { focus = f.id; pulse(f.id, '#16213A'); }
+    else if (f.k === 'add' || f.k === 'move') focus = f.item.p;
+    else if (f.k === 'leg' && P.has(f.a) && P.has(f.b)) arc(f.a, f.b);
+    else if (f.k === 'verify') { focus = f.ids[0];
+      const what = f.wrong ? `${factVal(f.key, f.truth)}, search said ${rawVal(f.key, f.shown)}` : `✓ ${factVal(f.key, f.truth)}`;
+      f.ids.slice(0, 1).forEach(id => marks.has(id) && beam(id, f.wrong, what));
+      if (f.wrong) toast('Wrong fact caught: ' + factLine(f), 'bad'); }
+    else if (f.k === 'repair') { toast(`Repair: removed ${f.rm.length} stop${f.rm.length > 1 ? 's' : ''}; ${f.down.length} later stops to re-check`, 'bad'); f.rm.forEach(id => { const it = prev.items.get(id); if (it) pulse(it.p, '#E0703A', 60); }); }
+    else if (f.k === 'rm') { const it = prev.items.get(f.id); if (it) { pulse(it.p, '#E0703A', 35); focus = it.p; } }
+    else if (f.k === 'check') { toast(f.ok ? 'Plan passes its own check' : `Its check: ${f.viol[0] || 'problems found'}`, f.ok ? 'good' : 'info'); ordered(prev).forEach(it => pulse(it.p, f.ok ? '#2B5C9C' : '#16213A', 30)); }
+    else if (f.k === 'refused') toast('Refused: it may check facts only after the plan passes its own check', 'info');
+  }
+  if (focus) aim(focus);
+}
+// log and playback
+function buildLog() {
+  const ol = $('list'); ol.textContent = '';
+  run.steps.forEach((s, i) => { const li = document.createElement('li'); li.tabIndex = 0;
+    if (s.fx.some(f => (f.k === 'verify' && f.wrong) || f.k === 'repair')) li.classList.add('bad'); else if (s.fx.some(f => f.k === 'check' && f.ok)) li.classList.add('good');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = s.s; const t = document.createElement('span'); t.textContent = s.txt;
+    li.append(n, t); li.onclick = () => { stop(); go(i); }; li.onkeydown = e => { if (e.key === 'Enter') { stop(); go(i); } }; ol.appendChild(li); });
+  $('scrub').max = run.steps.length - 1;
+}
+function go(i, animate = false) {
+  i = Math.max(-1, Math.min(run.steps.length - 1, i));
+  const prev = stateAt(idx); idx = i; const st = stateAt(i); render(st);
+  if (i >= 0) { if (animate) play(run.steps[i], prev); else { const f = run.steps[i].fx.find(x => x.item || x.ids || (x.k === 'hotel')); aim(f ? (f.item?.p || f.ids?.[0] || f.id) : null); } }
+  $('scrub').value = Math.max(0, i);
+  [...$('list').children].forEach((li, k) => { li.classList.toggle('on', k === i); li.classList.toggle('future', k > i); });
+  const cur = $('list').children[i], box = $('list').parentElement;
+  if (cur && (cur.offsetTop < box.scrollTop || cur.offsetTop + cur.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = cur.offsetTop - box.clientHeight / 2;
+  renderNow(i, animate); renderStack(i, animate);
+  if (st.done && animate) setTimeout(showEnd, 900 / speed());
+}
+const RULE = {travel: 'travel-time', opening_hours: 'opening-hours', meal: 'meal', overlap: 'overlap', required_activity: 'required-sight', budget: 'budget'};
+const fmtN = n => n == null ? '?' : Number(n).toLocaleString('en-US');
+const dur = ms => { const t = Math.round(ms / 1000); return t < 60 ? `${t} s` : `${Math.floor(t / 60)} min ${t % 60} s`; };
+let typer = null;
+function renderNow(i, animate) {
+  clearInterval(typer);
+  const s = run.steps[i], say = $('now-say'), ul = $('now-res'), tr = $('now-truth');
+  ul.textContent = ''; tr.hidden = true; $('now-body').scrollTop = 0; say.classList.remove('open'); $('now-more').hidden = true;
+  if (!s) {
+    $('now-step').textContent = 'Ready'; $('now-meta').textContent = run.model;
+    say.textContent = 'Press Play. Each step shows what the model wrote, the exact tool call it made, and what the tool sent back.';
+    $('now-call').textContent = '–'; return;
+  }
+  $('now-step').textContent = `Step ${i + 1} of ${run.steps.length}: ${s.t}`;
+  $('now-meta').textContent = s.m ? `${run.model} · ${(s.m.ms / 1000).toFixed(1)} s · ${fmtN(s.m.tin)} tokens in, ${fmtN(s.m.tout)} out` : `${run.model} · same turn as the step before`;
+  const text = s.say || (s.m ? '(no words: it went straight to the call)' : '(same reply as the step before)');
+  if (animate && !reduce && s.say && s.say.length > 40) {
+    let n = 0; const chunk = Math.ceil(text.length / 24); say.textContent = '';
+    typer = setInterval(() => { n += chunk; say.textContent = text.slice(0, n); if (n >= text.length) clearInterval(typer); }, 28 / Math.sqrt(speed()));
+  } else say.textContent = text;
+  $('now-more').hidden = text.length < 200; $('now-more').textContent = 'Show all ▾';
+  $('now-call').textContent = s.call || s.t;
+  (s.res || []).forEach(line => { const li = document.createElement('li'); li.textContent = line;
+    if (/^(⚠|✗|error|refused|does not pass)/.test(line)) li.className = 'bad'; else if (/^(✓|passes|finished)/.test(line)) li.className = 'good'; ul.appendChild(li); });
+  const lies = s.fx.filter(f => f.k === 'lie');
+  if ($('truth').checked && lies.length) {
+    tr.hidden = false; tr.textContent = '';
+    const h = document.createElement('b'); h.textContent = `Hidden truth: ${lies.length} wrong fact${lies.length > 1 ? 's' : ''} in this answer`; tr.appendChild(h);
+    lies.slice(0, 5).forEach(f => { const d = document.createElement('div'); d.textContent = `${factWho(f.key, f.ids)} ${factVal(f.key, f.shown)} here; really ${rawVal(f.key, f.truth)}`; tr.appendChild(d); });
+    if (lies.length > 5) { const d = document.createElement('div'); d.textContent = `… and ${lies.length - 5} more`; tr.appendChild(d); }
+  }
+}
+// call stack: the layers one tool call passes through, and how often each tool has been used
+const POLICY = {standard: 'no extra rules', verification: 'must check risky facts before it may finish', recovery: 'repairs the stops a wrong fact broke'};
+const toolsBox = $('tools'); let toolMax = 1, stackTimers = [];
+D.tools.forEach(t => { const li = document.createElement('li'); li.dataset.tool = t.name; li.title = t.desc;
+  li.innerHTML = '<span></span><span class="bar"><i></i></span><b>0</b>'; li.firstChild.textContent = t.name; toolsBox.appendChild(li); });
+function layersFor(i) {
+  const s = run.steps[i], truthOn = $('truth').checked;
+  if (!s) return [
+    ['Model', 'agent/llm/ollama.py', `${run.model} on Ollama reads the chat and writes tool calls`],
+    ['Agent loop', 'agent/loop.py', `offers ${D.tools.length} tools, runs each call; ${run.limit} calls per trip`],
+    ['Policy', 'agent/policies.py', `${run.variant}: ${POLICY[run.variant]}`],
+    ['Tool', 'tools/environment.py', 'searches, books stops, checks the plan'],
+    ['World', 'corruption/corrupt.py', run.cond === 'clean' ? 'synthetic Boston, every fact right' : 'synthetic Boston, 1 in 5 search facts wrong'],
+  ].map(([n, mod, v]) => ({n, mod, v, st: 'idle'}));
+  const refused = s.fx.find(f => f.k === 'refused'), repair = s.fx.find(f => f.k === 'repair'), err = s.fx.find(f => f.k === 'error');
+  const lies = s.fx.filter(f => f.k === 'lie'), ver = s.fx.find(f => f.k === 'verify');
+  const L = [
+    {n: 'Model', mod: 'agent/llm/ollama.py', v: s.m ? `wrote this call in ${(s.m.ms / 1000).toFixed(1)} s` : 'same reply as the step before'},
+    {n: 'Agent loop', mod: 'agent/loop.py', v: refused ? `got ${s.t}; the policy stops it` : `runs ${s.t}: call ${run.limit - s.left} of ${run.limit}`},
+    {n: 'Policy', mod: 'agent/policies.py', st: refused || repair ? 'bad' : 'on',
+     v: `${run.variant}: ` + (refused ? 'refused, the plan must pass its check first' : repair ? `repair, removed ${repair.rm.join(', ')}; ${repair.down.length} later stops to re-check` : 'allowed')},
+  ];
+  if (refused) return [...L, {n: 'Tool', mod: 'tools/environment.py', v: `${s.t}: not run`, st: 'off'}, {n: 'World', mod: '', v: 'not reached', st: 'off'}];
+  L.push({n: 'Tool', mod: 'tools/environment.py', v: `${s.t}: ` + (err ? 'error, ' + err.msg : (s.res && s.res[0]) || 'done'), st: err ? 'bad' : 'on'});
+  let w;
+  if (s.t === 'search_places' || s.t === 'get_travel_time') w = {n: 'Search data', mod: 'corruption/corrupt.py', st: truthOn && lies.length ? 'bad' : 'on',
+    v: run.cond === 'clean' ? 'every fact right in this trip' : truthOn && lies.length ? `${lies.length} wrong fact${lies.length > 1 ? 's' : ''} in this answer` : '1 in 5 facts may be wrong'};
+  else if (s.t === 'verify_fact') w = {n: 'Truth source', mod: 'env/facts.py', st: ver && ver.wrong ? 'bad' : 'on',
+    v: !ver ? 'no such fact' : ver.wrong ? `real value ${rawVal(ver.key, ver.truth)}; search said ${rawVal(ver.key, ver.shown)}` : `real value ${rawVal(ver.key, ver.truth)}, as the search said`};
+  else if (s.t === 'check_itinerary') w = {n: 'Checker', mod: 'checker/consistency.py', v: 'tests every rule on the facts the agent believes'};
+  else if (s.t === 'finish') w = {n: 'Evaluator', mod: 'eval/evaluator.py', v: `scores the plan on the true facts: ${run.valid ? 'valid' : 'invalid'}`, st: run.valid ? 'ok' : 'bad'};
+  else w = {n: 'Plan state', mod: 'state.py', v: 'the itinerary, its facts and what depends on them'};
+  return [...L, w];
+}
+function renderStack(i, animate) {
+  stackTimers.forEach(clearTimeout); stackTimers = [];
+  const ol = $('layers'); ol.textContent = '';
+  layersFor(i).forEach((l, k) => {
+    const li = document.createElement('li'); li.className = 'layer';
+    li.innerHTML = '<div class="ln"><span></span><code></code></div><div class="lv"></div>';
+    li.querySelector('span').textContent = l.n; li.querySelector('code').textContent = l.mod; li.querySelector('.lv').textContent = l.v;
+    const cls = l.st || 'on';
+    if (animate && !reduce && cls !== 'idle') stackTimers.push(setTimeout(() => li.classList.add(cls), k * 150 / speed())); else li.classList.add(cls);
+    ol.appendChild(li);
+  });
+  const counts = {};
+  for (let k = 0; k <= i; k++) { const s = run.steps[k]; if (!s.fx.some(f => f.k === 'refused')) counts[s.t] = (counts[s.t] || 0) + 1; }
+  const cur = run.steps[i] && run.steps[i].t;
+  for (const li of toolsBox.children) {
+    const n = counts[li.dataset.tool] || 0; li.querySelector('b').textContent = n; li.querySelector('i').style.width = (100 * n / toolMax) + '%';
+    li.classList.toggle('zero', !n); li.classList.toggle('cur', li.dataset.tool === cur);
+  }
+}
+function showEnd() {
+  stop(); const r = run, ul = $('end-ul'); ul.textContent = '';
+  const all = r.steps.flatMap(s => s.fx), caught = all.filter(f => f.k === 'verify' && f.wrong), reps = all.filter(f => f.k === 'repair'), refused = all.filter(f => f.k === 'refused');
+  const broken = Object.values(r.viol).reduce((a, b) => a + b, 0), checks = r.verify === 0 ? 'no fact checks' : r.verify === 1 ? '1 fact check' : `${r.verify} fact checks`;
+  let h, p, lines = [];
+  if (r.valid) {
+    h = 'Valid plan';
+    p = r.cond === 'clean' ? `Every rule holds. ${r.calls} of ${r.limit} calls, ${checks}.` : `Every rule holds on the true facts. ${r.calls} of ${r.limit} calls, ${checks}.`;
+    if (r.cond === 'clean') lines.push('No wrong facts in this trip, so trusting the search was safe.');
+    caught.forEach(f => lines.push('Caught: ' + factLine(f)));
+    reps.forEach(f => lines.push(`Repair: removed ${f.rm.length} stop${f.rm.length > 1 ? 's' : ''} and re-checked the ${f.down.length} after it, instead of starting over.`));
+    if (refused.length) lines.push(`Refused ${refused.length === 1 ? 'once' : refused.length + ' times'} for checking a fact before the plan passed its own check.`);
+  } else if (r.outcome === 'unfinished') {
+    h = 'Out of calls';
+    p = `Used all ${r.limit} calls before the plan passed: ${checks}, ${caught.length} wrong fact${caught.length === 1 ? '' : 's'} caught.`;
+    lines.push(`Checking costs calls: ${r.verify} of its ${r.limit} calls went on checks.`);
+    Object.entries(r.viol).forEach(([k, n]) => lines.push(`${n} ${RULE[k] || k.replace('_', ' ')} rule${n > 1 ? 's' : ''} still broken`));
+  } else {
+    h = 'Invalid plan';
+    p = `It finished sure the plan was fine, but it breaks ${broken} rule${broken > 1 ? 's' : ''} on the true facts.`;
+    r.harmful.forEach(f => lines.push(f.shown != null ? `Trusted: ${factWho(f.key, f.ids)} ${factVal(f.key, f.shown)}; really ${rawVal(f.key, f.truth)}` : `Trusted a wrong fact: ${f.key}`));
+  }
+  $('end-h').textContent = h; $('end-h').style.color = r.valid ? 'var(--ok)' : 'var(--orange)'; $('end-p').textContent = p;
+  lines.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+  $('end-next').textContent = tripIx < D.trips.length - 1 ? `Next: trip ${tripIx + 2} ▶` : 'Back to trip 1';
+  $('end').classList.add('show');
+}
+function stop() { playing = false; clearInterval(timer); $('play').textContent = 'Play'; }
+function start() { if (idx >= run.steps.length - 1) go(-1); $('end').classList.remove('show'); playing = true; $('play').textContent = 'Pause';
+  clearInterval(timer); timer = setInterval(() => idx >= run.steps.length - 1 ? stop() : go(idx + 1, true), 1300 / speed()); }
+const AGENT = {standard: 'Standard agent', verification: 'Verification agent', recovery: 'Recovery agent'};
+D.trips.forEach((t, i) => {
+  const b = document.createElement('button'); b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = `<span class="num">${i + 1}</span><span>${t.name}<small>${AGENT[t.variant]} · ${t.cond === 'clean' ? 'no wrong facts' : 'wrong facts'}</small></span>`;
+  b.onclick = () => choose(i); $('trips').appendChild(b);
+});
+function choose(i) {
+  stop(); tripIx = i; run = D.trips[i]; idx = -1; fx.splice(0).forEach(e => e.end());
+  [...$('trips').children].forEach((b, k) => b.setAttribute('aria-pressed', k === i));
+  const sc = run.scenario;
+  $('sub').textContent = `Recorded runs of ${run.model} from experiment ${D.experiment} · one day in a synthetic Boston · ${run.limit} tool calls per trip`;
+  const fin = {}; run.steps.forEach(s => { if (!s.fx.some(f => f.k === 'refused')) fin[s.t] = (fin[s.t] || 0) + 1; }); toolMax = Math.max(1, ...Object.values(fin));
+  $('blurb').innerHTML = `<b>Trip ${i + 1}: ${run.name}.</b> ${run.blurb} <span style="color:var(--muted)">Group of ${sc.group} · $${sc.budget} budget · must see ${sc.required.map(NAME).join(', ')}.</span>`;
+  const d0 = mins(sc.day[0]), d1 = mins(sc.day[1]), tk = $('ticks'); tk.textContent = '';
+  for (let k = 0; k <= 4; k++) { const m = d0 + (d1 - d0) * k / 4, s = document.createElement('span'); s.textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`; tk.appendChild(s); }
+  drawRings(sc.required); $('end').classList.remove('show'); buildLog(); go(-1);
+}
+$('play').onclick = () => playing ? stop() : start();
+$('prev').onclick = () => { stop(); go(idx - 1); }; $('next').onclick = () => { stop(); go(idx + 1, true); };
+$('scrub').oninput = e => { stop(); go(Number(e.target.value)); };
+$('speed').onchange = () => { if (playing) start(); };
+$('now-more').onclick = () => { const o = $('now-say').classList.toggle('open'); $('now-more').textContent = o ? 'Show less ▴' : 'Show all ▾'; };
+$('truth').onchange = () => { render(stateAt(idx)); renderNow(idx, false); renderStack(idx, false); };
+$('end-close').onclick = () => $('end').classList.remove('show');
+$('end-next').onclick = () => { choose((tripIx + 1) % D.trips.length); start(); };
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type === 'checkbox') return;
+  if (e.key >= '1' && e.key <= String(D.trips.length)) { choose(Number(e.key) - 1); return; }
+  if (e.key === ' ') { e.preventDefault(); playing ? stop() : start(); } else if (e.key === 'ArrowRight') { stop(); go(idx + 1, true); } else if (e.key === 'ArrowLeft') { stop(); go(idx - 1); } });
+// animation loop
+let last = performance.now(), clockT = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .05); last = now; clockT += dt;
+  for (const mk of marks.values()) { if (mk.h !== mk.target) { mk.h += (mk.target - mk.h) * Math.min(1, dt * 6); if (Math.abs(mk.target - mk.h) < .2) mk.h = mk.target; } drawBlock(mk); }
+  const a = reduce ? 1 : 1 - Math.pow(.015, dt);
+  ag.x += (ag.tx - ag.x) * a; ag.y += (ag.ty - ag.y) * a; ag.gx += (ag.tgx - ag.gx) * a; ag.gy += (ag.tgy - ag.gy) * a;
+  const bob = reduce ? 0 : Math.sin(clockT * 2.4) * 3;
+  dot.setAttribute('cx', ag.x); dot.setAttribute('cy', ag.y + bob); halo.setAttribute('cx', ag.x); halo.setAttribute('cy', ag.y + bob);
+  shadow.setAttribute('cx', ag.gx); shadow.setAttribute('cy', ag.gy);
+  for (const d of diamonds) { const [x, y] = topOf(d.id, 18 + (reduce ? 0 : Math.sin(clockT * 2 + d.ph) * 3)); d.g.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`); }
+  for (let k = fx.length - 1; k >= 0; k--) { const e = fx[k]; e.t += dt * speed(); const p = Math.min(1, e.t / e.dur); e.f(p); if (p >= 1) { e.end(); fx.splice(k, 1); } }
+  requestAnimationFrame(frame);
+}
+choose(0); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

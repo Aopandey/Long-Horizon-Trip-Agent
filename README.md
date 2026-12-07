@@ -6,7 +6,7 @@ A CS 5130 research project (Theme 6: planning horizon). An AI agent plans multi-
 
 **Research question:** How does misinformation in tool responses affect itinerary validity as the planning horizon grows, and do targeted verification and dependency-aware recovery reduce cascading failures?
 
-**Final report:** [docs/final-report.pdf](docs/final-report.pdf) · **Design and tuning log:** [docs/PLAN.md](docs/PLAN.md) · **Data format:** [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)
+**Final report:** [docs/final-report.pdf](docs/final-report.pdf) · **Replay demo:** [demo/index.html](demo/index.html) · **Design and tuning log:** [docs/PLAN.md](docs/PLAN.md) · **Data format:** [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)
 
 ## Results
 
@@ -29,6 +29,18 @@ Final run `dev-avinash-v5`: 30 dev trips (1, 2 and 4 days) × 2 conditions × 3 
 - **Limits.** Dev trips only, one run per trip and condition; the planned 720-run evaluation on the held-out eval trips and the 6-day trips were not run. On 4-day trips the checking agents rarely reached a passing plan, so they rarely verified.
 
 The tuning history (v1 to v5, what changed and why) is the "Dev tuning log" in [docs/PLAN.md](docs/PLAN.md).
+
+## Demo
+
+![The replay page at step 30 of trip 4: the recovery agent checks an opening time and finds the search was wrong](docs/demo.png)
+
+[`demo/index.html`](demo/index.html) replays five recorded one-day runs from `dev-avinash-v5`, one per outcome: honest search, fooled, checks first, repairs, out of calls. It is a single file with the data inside: clone the repository (or download the file) and open it in any browser; it needs no server and no internet. Space plays and pauses, the arrow keys step, keys 1 to 5 pick a trip.
+
+- **Call stack** (left): the layers each tool call passes through. The model writes the call, the agent loop runs it and charges the budget, the policy allows, refuses or repairs, the tool acts, and the data layer answers: search data with its wrong facts, the truth source for `verify_fact`, the checker, or the evaluator at the end. Each layer names its module. Below it, every tool with how often the agent has used it so far.
+- **Map** (middle): the synthetic Boston as an isometric model. Booked stops rise in blue, the hotel is dark, wrong facts the agent has not checked show in orange, and each check drops a beam. The day plan and the controls sit under the map.
+- **Now** (right): the model's own words, the exact tool call, the tool's answer, the model's time and tokens, and, with "Show hidden truth" on, the wrong facts hidden in that answer.
+
+`make demo` rebuilds the page from the runs listed in [demo/trips.yaml](demo/trips.yaml), read through the same storage layer as the experiments ([scripts/build_demo.py](scripts/build_demo.py)). A test builds it from the offline reference runs on every CI run, and another checks that the committed page matches its template.
 
 ## How it works
 
@@ -98,6 +110,7 @@ Teammates running the model on their own GPU: [INSTRUCTIONS.md](INSTRUCTIONS.md)
 | `trip-agent report CONFIG` | Summary tables and paired comparisons against the standard agent |
 | `trip-agent smoke` | One live episode, printed step by step |
 | `trip-agent import-data`, `example-data`, `schema` | Load data into storage, write the tiny example, export JSON schemas |
+| `make demo` | Rebuild the replay page `demo/index.html` from stored runs |
 
 The eval split refuses to run without `--allow-eval`, so it cannot be run by accident before the settings are frozen.
 
@@ -117,7 +130,8 @@ trip_agent/
   cli.py        the trip-agent command
 configs/        one YAML per experiment (dev-avinash-v1 to v5, eval, offline check)
 data/           the synthetic dataset (catalog and 80 scenarios)
-scripts/        dataset generator
+scripts/        dataset generator, demo page builder
+demo/           replay page (index.html), its template and data, and the runs it shows (trips.yaml)
 supabase/       database schema
 tests/          unit and pipeline tests
 docs/           design and tuning log, data format, JSON schemas, final report
