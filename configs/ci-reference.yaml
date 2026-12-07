@@ -1,0 +1,12 @@
+# Offline end-to-end check of the whole pipeline: no model server, no GPU, no keys.
+# The "reference" provider replays each scenario's hidden reference plan, so these scores are NOT
+# results; they show that data, corruption, tools, policies, storage, scoring and reports work.
+#   trip-agent pipeline configs/ci-reference.yaml
+name: ci-reference
+split: dev
+data_dir: examples/tiny
+variants: [standard, verification, recovery]
+conditions: [clean, corrupted]
+repeats: 1
+llm: {provider: reference}
+storage: {backend: local, root: runs_local}

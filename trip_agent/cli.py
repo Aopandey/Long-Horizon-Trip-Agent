@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import json
 from pathlib import Path
 from typing import Annotated
@@ -261,7 +260,7 @@ def report(
     out: Annotated[Path, typer.Option(help="Output folder for CSV and JSON")] = Path("reports"),
 ) -> None:
     """Summary tables and paired comparisons against the standard agent."""
-    from trip_agent.eval.stats import compare_variants, summarize
+    from trip_agent.eval.report import write_report
     from trip_agent.runner.experiment import result_rows
 
     cfg = _cfg(config)
@@ -270,13 +269,7 @@ def report(
         typer.secho("no scored runs yet", fg="yellow")
         raise typer.Exit(1)
     folder = out / cfg.name
-    folder.mkdir(parents=True, exist_ok=True)
-    _write_csv(folder / "runs.csv", rows)
-    summary = summarize(rows)
-    _write_csv(folder / "summary.csv", summary)
-    metrics = ("valid", "fraction_satisfied", "false_reliance_items", "harmful_false_facts")
-    comparisons = {m: compare_variants(rows, metric=m) for m in metrics}
-    (folder / "comparisons.json").write_text(json.dumps(comparisons, indent=2))
+    summary = write_report(rows, folder)
     for row in summary:
         typer.echo(
             f"{row['condition']:>9} H={row['horizon']:<3} {row['variant']:<12} n={row['n']:<3} "
@@ -287,12 +280,31 @@ def report(
     typer.echo(f"wrote {folder}/runs.csv, summary.csv, comparisons.json")
 
 
-def _write_csv(path: Path, rows: list[dict]) -> None:
-    fields = list(dict.fromkeys(k for row in rows for k in row))
-    with path.open("w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
+@app.command()
+def pipeline(
+    config: Annotated[Path, typer.Argument(help="Experiment YAML")],
+    out: Annotated[Path, typer.Option(help="Output folder for the report")] = Path("reports"),
+    retries: Annotated[int, typer.Option(help="Automatic retries of failed runs")] = 2,
+    allow_eval: Annotated[bool, typer.Option(help="Required for split: eval (run it once, after freezing)")] = False,
+) -> None:
+    """End to end in one command: validate data, check the model, run with retries, score, report."""
+    from trip_agent.runner.experiment import PipelineError, run_pipeline
+
+    cfg = _cfg(config)
+    if cfg.split == "eval" and not allow_eval:
+        typer.secho(
+            "This config uses the eval split. Freeze prompts and settings first, then pass --allow-eval.", fg="red"
+        )
+        raise typer.Exit(1)
+    try:
+        result = run_pipeline(cfg, out, progress=typer.echo, retries=retries)
+    except PipelineError as exc:
+        typer.secho(f"pipeline stopped: {exc}", fg="red")
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result))
+    if result["error"]:
+        typer.secho(f"{result['error']} runs still failed after {retries} retries", fg="red")
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":
