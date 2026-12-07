@@ -1,0 +1,25 @@
+# The five recorded runs on the demo page (demo/index.html). Rebuild with: make demo
+# All are one-day (H=5) trips from the final v5 experiment, one per outcome.
+config: configs/dev-avinash-v5.yaml
+trips:
+  - run: dev-h05-007/clean/standard/r0
+    name: Honest search
+    blurb: Every search fact is right. The standard agent searches, books and checks a valid day.
+  - run: dev-h05-001/corrupted/standard/r0
+    name: Fooled
+    blurb: 1 in 5 facts is wrong. The standard agent trusts the search and books a plan that breaks on the real facts.
+  - run: dev-h05-006/corrupted/verification/r0
+    name: Checks first
+    blurb: >-
+      1 in 5 facts is wrong. The verification agent must check risky facts before it may finish,
+      finds a wrong closing time and fixes it.
+  - run: dev-h05-009/corrupted/recovery/r0
+    name: Repairs
+    blurb: >-
+      1 in 5 facts is wrong. The recovery agent catches two wrong times (an opening and a closing time),
+      removes the stop one of them broke and re-checks only the stops after it.
+  - run: dev-h05-008/corrupted/standard/r0
+    name: Out of calls
+    blurb: >-
+      1 in 5 facts is wrong. The standard agent checks fact after fact, catches 9 wrong ones,
+      and runs out of its 60 calls before the plan works.

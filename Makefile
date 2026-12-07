@@ -4,7 +4,7 @@ VENV ?= .venv
 BIN := $(VENV)/bin
 CONFIG ?= configs/example.yaml
 
-.PHONY: setup test lint data offline pipeline report docker-build docker-offline up
+.PHONY: setup test lint data offline pipeline report demo docker-build docker-offline up
 
 setup:            ## create the virtual environment and install the package
 	$(PY) -m venv $(VENV) && $(BIN)/pip install -e ".[dev,supabase]"
@@ -26,6 +26,9 @@ pipeline:         ## whole pipeline for CONFIG (needs Ollama; Supabase if the co
 
 report:           ## summary tables for CONFIG from stored runs
 	$(BIN)/trip-agent report $(CONFIG)
+
+demo:             ## rebuild demo/index.html from the runs in demo/trips.yaml (reads Supabase)
+	$(BIN)/python scripts/build_demo.py
 
 docker-build:     ## build the isolated runtime image
 	docker build -t trip-agent .
